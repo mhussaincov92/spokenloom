@@ -44,6 +44,7 @@ struct EncoderCapabilities {
     // a bitrate range. The adapter must report actual limits before use.
     std::uint32_t minimumBitrateBps{0};
     std::uint32_t maximumBitrateBps{0};
+    std::vector<std::uint32_t> supportedBitratesBps;
     bool supportsCustomBitrate{false};
 
     [[nodiscard]] bool supports(const AudioFormat& format) const {
