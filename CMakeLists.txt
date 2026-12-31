@@ -301,6 +301,7 @@ target_link_libraries(SpokenloomAccessibilityRuntimeProbe PRIVATE
     ole32
     oleacc
     uiautomationcore
+    comctl32
 )
 if(MSVC)
     target_compile_options(SpokenloomAccessibilityRuntimeProbe PRIVATE

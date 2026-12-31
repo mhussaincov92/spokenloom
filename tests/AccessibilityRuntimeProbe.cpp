@@ -70,6 +70,13 @@ int main() {
         return 1;
     }
 
+    INITCOMMONCONTROLSEX commonControls{};
+    commonControls.dwSize = sizeof(commonControls);
+    commonControls.dwICC = ICC_PROGRESS_CLASS;
+    InitCommonControlsEx(&commonControls);
+    ShowWindow(parent, SW_SHOWNOACTIVATE);
+    UpdateWindow(parent);
+
     HWND status = CreateWindowExW(
         0,
         L"STATIC",
@@ -86,6 +93,49 @@ int main() {
         std::cerr << "FAIL: create test status control.\n";
         return 1;
     }
+
+    HWND progress = CreateWindowExW(
+        0,
+        PROGRESS_CLASSW,
+        nullptr,
+        WS_CHILD | WS_VISIBLE | PBS_SMOOTH,
+        8, 42, 260, 32,
+        parent,
+        nullptr,
+        GetModuleHandleW(nullptr),
+        nullptr);
+    HWND percentage = CreateWindowExW(
+        0,
+        L"STATIC",
+        L"45% complete",
+        WS_CHILD | WS_VISIBLE | SS_RIGHT,
+        8, 78, 260, 22,
+        parent,
+        nullptr,
+        GetModuleHandleW(nullptr),
+        nullptr);
+    HWND cancel = CreateWindowExW(
+        0,
+        L"BUTTON",
+        L"Cancel conversion",
+        WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
+        8, 102, 160, 24,
+        parent,
+        nullptr,
+        GetModuleHandleW(nullptr),
+        nullptr);
+    if (progress == nullptr || percentage == nullptr || cancel == nullptr) {
+        DestroyWindow(parent);
+        if (ownsComApartment) CoUninitialize();
+        std::cerr << "FAIL: create progress, percentage or Cancel control.\\n";
+        return 1;
+    }
+    SendMessageW(progress, PBM_SETRANGE32, 0, 100);
+    SendMessageW(progress, PBM_SETPOS, 45, 0);
+    EnableWindow(cancel, TRUE);
+    UpdateWindow(progress);
+    UpdateWindow(percentage);
+    UpdateWindow(cancel);
 
     bool passed = true;
     spokenloom::app::LiveRegionAnnouncer announcer;
@@ -119,6 +169,64 @@ int main() {
 
         if (element2 != nullptr) element2->Release();
         if (element != nullptr) element->Release();
+        IUIAutomationElement* progressElement = nullptr;
+        HRESULT progressResult = automation->ElementFromHandle(
+            progress, &progressElement);
+        IUIAutomationRangeValuePattern* rangeValue = nullptr;
+        if (SUCCEEDED(progressResult) && progressElement != nullptr) {
+            progressResult = progressElement->GetCurrentPatternAs(
+                UIA_RangeValuePatternId,
+                IID_PPV_ARGS(&rangeValue));
+        }
+        double progressValue = -1.0;
+        double progressMinimum = -1.0;
+        double progressMaximum = -1.0;
+        if (SUCCEEDED(progressResult) && rangeValue != nullptr) {
+            progressResult = rangeValue->get_CurrentValue(&progressValue);
+            if (SUCCEEDED(progressResult)) {
+                progressResult = rangeValue->get_CurrentMinimum(&progressMinimum);
+            }
+            if (SUCCEEDED(progressResult)) {
+                progressResult = rangeValue->get_CurrentMaximum(&progressMaximum);
+            }
+        }
+        passed = check(
+            SUCCEEDED(progressResult) &&
+                progressValue == 45.0 &&
+                progressMinimum == 0.0 &&
+                progressMaximum == 100.0,
+            "The progress bar exposes its 0 to 100 value to UI Automation.") && passed;
+        if (rangeValue != nullptr) rangeValue->Release();
+        if (progressElement != nullptr) progressElement->Release();
+
+        IUIAutomationElement* percentElement = nullptr;
+        HRESULT percentResult = automation->ElementFromHandle(
+            percentage, &percentElement);
+        BSTR percentName = nullptr;
+        if (SUCCEEDED(percentResult) && percentElement != nullptr) {
+            percentResult = percentElement->get_CurrentName(&percentName);
+        }
+        const bool percentageIsAccessible =
+            SUCCEEDED(percentResult) && percentName != nullptr &&
+            std::wstring(percentName) == L"45% complete";
+        passed = check(
+            percentageIsAccessible,
+            "The percentage label exposes its current value as accessible text.") && passed;
+        if (percentName != nullptr) SysFreeString(percentName);
+        if (percentElement != nullptr) percentElement->Release();
+
+        IUIAutomationElement* cancelElement = nullptr;
+        HRESULT cancelResult = automation->ElementFromHandle(
+            cancel, &cancelElement);
+        BOOL cancelEnabled = FALSE;
+        if (SUCCEEDED(cancelResult) && cancelElement != nullptr) {
+            cancelResult = cancelElement->get_CurrentIsEnabled(&cancelEnabled);
+        }
+        passed = check(
+            SUCCEEDED(cancelResult) && cancelEnabled == TRUE,
+            "The Cancel conversion control is enabled during a job.") && passed;
+        if (cancelElement != nullptr) cancelElement->Release();
+
         automation->Release();
     }
 
