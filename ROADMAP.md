@@ -1,0 +1,171 @@
+# Spokenloom Roadmap
+
+Spokenloom is a native Windows audiobook creator designed around accessibility, local speech generation, and direct audio streaming.
+
+This roadmap records the intended direction. It is not a promise that every planned format, provider, or feature will ship. Priorities may change as implementation and testing reveal what is reliable.
+
+## Project principles
+
+1. **NVDA accessibility comes first.** Every user-facing feature must be usable with a screen reader and keyboard before it is considered complete.
+2. **Stream audio directly to the chosen output.** Speech audio should flow through bounded in-memory buffers into the selected encoder. Do not create an intermediate WAV file on disk.
+3. **Keep the core lean.** Prefer native Windows APIs and efficient native code. Avoid unnecessary runtimes, services, installers, and dependencies.
+4. **Local-first.** The initial product should work offline with speech engines already available on Windows. Network or AI providers are optional future integrations.
+5. **Portable GUI application.** The target is a standalone `.exe`, with no separate configuration file. User options are exposed through the GUI, including **File > Options / Settings**.
+6. **Separate speech engines from encoders.** Speech providers supply audio; encoder backends turn that audio into output files. Adding a new provider must not require rewriting the output pipeline, and adding a codec must not require rewriting the speech providers.
+7. **Be honest about compatibility and licensing.** Each bundled library, codec, speech model, and service must be checked for its redistribution terms and actual platform support.
+
+## Milestone 0 — Foundation and architecture
+
+- Establish the native Windows application structure and build system.
+- Choose a lean native implementation, initially targeting C++ and the Windows API.
+- Define a speech-provider interface that can deliver audio incrementally.
+- Define a streaming encoder interface that accepts audio incrementally and writes the final container.
+- Use bounded buffers and 64-bit counters/file offsets throughout the pipeline.
+- Define cancellation, error propagation, finalisation, and partial-file cleanup behaviour.
+- Establish an NVDA-first accessibility checklist and automated/manual test approach.
+- Keep settings in the application GUI; do not introduce a separate configuration file.
+
+**Acceptance criteria**
+- The application can be operated using the keyboard alone.
+- NVDA can identify controls, their labels, roles, values, and states.
+- Progress, completion, cancellation, and errors are announced accessibly.
+- The architecture can connect a speech source to an encoder without writing intermediate audio to disk.
+
+## Milestone 1 — First usable release: MP3
+
+MP3 is the first encoder because it is widely supported and easy for users to test.
+
+- Discover and select installed SAPI 5 voices.
+- Accept pasted text and load plain-text files.
+- Select an output path and create an MP3 file.
+- Stream speech audio through bounded memory buffers directly into the MP3 encoder.
+- Offer a small, understandable set of MP3 quality/bitrate choices.
+- Report progress, allow cancellation, and handle disk-full or encoder failures safely.
+- Preserve useful metadata where practical.
+
+**Important:** No temporary WAV file is to be created as a conversion stage. The MP3 file is the output written during synthesis.
+
+**Acceptance tests**
+- Generate and play a short MP3 using common Windows players.
+- Generate longer books without accumulating the entire audio stream in RAM.
+- Confirm that no intermediate WAV is written.
+- Test cancellation, encoder errors, disk-full conditions, and recovery from failed output.
+- Test large-file accounting and file offsets beyond 4 GiB. Do not use 32-bit byte counters.
+- Verify the complete workflow with NVDA.
+
+## Milestone 2 — Opus
+
+Add Opus as the second encoder, normally in an Ogg container (commonly using the `.opus` extension).
+
+- Stream incoming audio into libopus and the Ogg muxing layer.
+- Provide sensible quality/bitrate controls with plain-language descriptions.
+- Finalise Ogg pages and stream metadata correctly on successful completion.
+- Keep the same speech-provider interface and bounded-buffer design used by MP3.
+
+**Acceptance tests**
+- Validate generated files with independent Opus tools and common players.
+- Test long-running output and files larger than 4 GiB where supported by the filesystem and test environment.
+- Confirm cancellation and error handling do not leave a misleadingly valid-looking finished file.
+- Complete NVDA and keyboard testing.
+
+## Milestone 3 — More encoders and containers
+
+Expand format support through independent encoder modules. Candidate formats, subject to feasibility and licensing review:
+
+- **Lossy:** AAC, Vorbis, WMA.
+- **Lossless:** FLAC, ALAC, WavPack.
+- **Uncompressed:** WAV PCM (including common integer and floating-point sample formats).
+- **Containers:** Ogg variants, M4A, M4B, and other practical audiobook containers.
+
+Ogg is a container, not a codec: it may carry codecs such as Opus, Vorbis, or FLAC. M4B should be a properly muxed audiobook file with chapter metadata, not merely an M4A file renamed.
+
+Prioritise formats that can be encoded incrementally and finalised without a temporary audio file. Do not bundle a format merely to increase a checklist count: reliability, accessibility, legal redistribution, and executable size matter more.
+
+## Milestone 4 — Audiobook workflow
+
+- Improve long-document handling and text navigation.
+- Add chapter and section management.
+- Support chapter titles and audiobook metadata.
+- Add sensible silence/pause handling where supported.
+- Allow users to resume or recover a project safely where practical.
+- Keep progress meaningful for long books and make status announcements screen-reader friendly.
+- Add document formats beyond TXT only when they can be handled reliably and accessibly.
+
+## Milestone 5 — Speech controls and additional local engines
+
+- Improve SAPI 5 voice discovery and configuration.
+- Investigate Windows' newer local speech APIs as an additional provider.
+- Add other local/offline speech engines through separate adapters when they offer a stable, redistributable integration.
+- Expose voice, rate, pitch, and volume controls only where the selected engine supports them.
+- Make engine-specific capabilities clear rather than showing controls that do nothing.
+
+## Milestone 6 — Future AI and model-based voices (not part of the initial release)
+
+AI voices are a future extension, not a dependency for the first usable version. The core application and its MP3/Opus pipeline must work without Ollama, downloaded models, accounts, or internet access.
+
+### Potential Ollama integration
+
+Investigate an optional provider for locally hosted speech models through Ollama. The current Ollama OpenAI-compatible speech endpoint documents streamed responses and a raw `pcm` response format. Spokenloom could consume raw PCM and pass it straight to the same encoder interface used by SAPI, avoiding a WAV staging file.
+
+Potential investigation areas:
+
+- Discover the local Ollama service and available speech-capable models.
+- Explore Phonon and LFM3-Audio, along with future compatible speech models.
+- Discover available voices and model capabilities where the server exposes them.
+- Split long books into sensible text chunks while preserving paragraph and sentence boundaries.
+- Stream each returned PCM segment directly into the selected encoder.
+- Handle model start-up delays, connection loss, server errors, cancellation, and incomplete streams.
+- Clearly show whether audio is being generated locally or sent to a separately configured server.
+- Keep any network connection optional and user-configured; never expose a local model server to the public internet by default.
+
+The current Ollama speech API documents a 4,096-character input limit and currently documents `wav` and `pcm` response formats. Use raw PCM for the direct-encoder path when supported. Do not assume that every model, Ollama version, or Windows installation exposes identical capabilities; detect and test them.
+
+### Other compatible providers
+
+Investigate an optional generic OpenAI-compatible speech-provider interface for local servers and, only with explicit user configuration, remote services. Compatibility must be verified endpoint by endpoint; an API being described as OpenAI-compatible does not guarantee that it implements audio speech generation or streaming.
+
+### AI integration rules
+
+- Do not make AI a requirement for ordinary audiobook creation.
+- Do not silently rewrite, summarise, or omit source text. The default task is faithful narration.
+- Make model downloads and their storage locations explicit; do not bundle multi-gigabyte models in the application executable.
+- Explain privacy and network use before sending text to a remote server.
+- Check each model's licence and usage restrictions independently.
+- Keep provider code separate from the core application and encoder modules.
+
+## Milestone 7 — Packaging, portability, and release quality
+
+- Produce a portable standalone executable for each supported Windows architecture.
+- Prioritise native ARM64 and x64 Windows builds.
+- Bundle required codec components where licensing permits; avoid requiring users to install a separate FFmpeg executable or codec pack.
+- Keep the application free of a separate configuration file.
+- Review executable size, startup time, memory use, and CPU use.
+- Include third-party notices and required licence/source or relinking materials for bundled components.
+- Test clean-machine startup, upgrade behaviour, output compatibility, and NVDA accessibility before release.
+
+## Cross-cutting quality gates
+
+These apply to every milestone:
+
+- NVDA-first operation and complete keyboard access.
+- No unlabeled controls, inaccessible custom widgets, or mouse-only workflows.
+- Bounded-memory streaming; never buffer an entire audiobook in RAM.
+- No intermediate WAV on disk in compressed-output workflows.
+- 64-bit file-size accounting and large-output tests.
+- Reliable cancellation, error reporting, and output finalisation.
+- No silent data loss or falsely reported success.
+- Offline operation remains available for the core features.
+- Dependencies and model licences are reviewed before bundling or distribution.
+
+## Reference projects and technical reading
+
+These are references for investigation, not dependencies and not code to copy:
+
+- [Ollama Speech for NVDA](https://github.com/OnjLouis/ollamaSpeech) — a useful reference for model/voice discovery, language filtering, streaming, speech controls, cancellation, recovery, and NVDA-aware interaction. Its add-on is GPL-2.0-or-later; do not copy or incorporate its code without a deliberate licence review.
+- [Ollama speech generation documentation](https://docs.ollama.com/capabilities/speech) — local speech models and streamed audio generation.
+- [Ollama OpenAI-compatible speech API](https://docs.ollama.com/api/audio-speech) — request/response behaviour, including raw PCM.
+- [Ollama audio capabilities](https://docs.ollama.com/capabilities/audio) — audio input and transcription capabilities.
+
+---
+
+**Current implementation priority:** Milestone 0 foundation, followed by Milestone 1 MP3. Opus is next. AI/model-based voices remain explicitly future work.
