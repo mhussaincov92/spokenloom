@@ -279,10 +279,13 @@ bool runEncodingCase(
         inspection.preSkip + frameCount * 48'000ULL / sampleRate;
     const bool correct = inspection.valid &&
         inspection.inputRate == sampleRate &&
+        inspection.channels == channelCount &&
         inspection.finalGranulePosition == expectedGranule &&
         inspection.finalGranulePosition >= inspection.preSkip &&
         inspection.decodedFrames * 48'000ULL / sampleRate >=
-            inspection.finalGranulePosition;
+            inspection.finalGranulePosition &&
+        (inspection.decodedFrames * 48'000ULL / sampleRate) -
+            inspection.finalGranulePosition <= 960ULL;
 
     if (!correct) {
         std::cerr << "Generated Ogg Opus validation failed: "
@@ -339,6 +342,44 @@ bool runRejectedConfiguration(
     return true;
 }
 
+bool runAbortCleanup(const std::filesystem::path& destination) {
+    using namespace spokenloom::audio;
+
+    EncoderSettings settings;
+    settings.outputContainer = OutputContainer::OggOpus;
+    settings.outputSampleRateHz = 48'000;
+    settings.outputChannels = ChannelLayout::Mono;
+    settings.targetBitrateBps = 64'000;
+
+    OggOpusEncoder encoder;
+    std::string error;
+    if (!encoder.begin(destination, settings, error)) {
+        std::cerr << "Opus abort cleanup setup failed: " << error << "\n";
+        return false;
+    }
+
+    const std::vector<std::int16_t> samples(960, 1234);
+    if (!encoder.writePcm16(samples, error)) {
+        std::cerr << "Opus abort cleanup write failed: " << error << "\n";
+        encoder.abort();
+        return false;
+    }
+
+    encoder.abort();
+
+    std::error_code existsError;
+    const bool fileExists = std::filesystem::exists(destination, existsError);
+    if (existsError || fileExists) {
+        std::cerr << "Opus abort left an incomplete output file behind.\n";
+        std::error_code removeError;
+        std::filesystem::remove(destination, removeError);
+        return false;
+    }
+
+    std::cout << "PASS: cancellation/abort removes the incomplete Opus file.\n";
+    return true;
+}
+
 } // namespace
 
 int main() {
@@ -353,6 +394,16 @@ int main() {
         spokenloom::audio::ChannelLayout::Stereo,
         96'000,
         directory / "Spokenloom-Opus-Stereo-Probe.opus");
+    const bool lowestRateAndBitrate = runEncodingCase(
+        8'000,
+        spokenloom::audio::ChannelLayout::Mono,
+        500,
+        directory / "Spokenloom-Opus-Lowest-Rate-Probe.opus");
+    const bool highestBitrate = runEncodingCase(
+        48'000,
+        spokenloom::audio::ChannelLayout::Stereo,
+        512'000,
+        directory / "Spokenloom-Opus-Highest-Bitrate-Probe.opus");
     const bool unsupportedRate = runRejectedConfiguration(
         32'000,
         64'000,
@@ -361,8 +412,16 @@ int main() {
         48'000,
         100,
         directory / "Spokenloom-Opus-Invalid-Bitrate.opus");
+    const bool aboveMaximumBitrate = runRejectedConfiguration(
+        48'000,
+        512'001,
+        directory / "Spokenloom-Opus-Above-Maximum-Bitrate.opus");
+    const bool abortCleanup = runAbortCleanup(
+        directory / "Spokenloom-Opus-Abort-Cleanup.opus");
 
-    if (!mono || !stereo || !unsupportedRate || !unsupportedBitrate) {
+    if (!mono || !stereo || !lowestRateAndBitrate || !highestBitrate ||
+        !unsupportedRate || !unsupportedBitrate || !aboveMaximumBitrate ||
+        !abortCleanup) {
         return 1;
     }
 
