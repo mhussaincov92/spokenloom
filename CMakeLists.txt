@@ -10,6 +10,8 @@ if(NOT WIN32)
     message(FATAL_ERROR "Spokenloom is currently a native Windows application.")
 endif()
 
+enable_language(RC)
+
 add_executable(Spokenloom WIN32
     src/main.cpp
     src/app/OptionsDialog.cpp
