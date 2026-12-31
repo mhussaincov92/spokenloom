@@ -14,6 +14,7 @@ struct SpeechVoiceInfo {
     std::wstring id;
     std::wstring displayName;
     std::wstring language;
+    std::wstring vendor;
     std::wstring gender;
     std::wstring description;
 };
