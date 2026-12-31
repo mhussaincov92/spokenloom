@@ -57,6 +57,11 @@ BEGIN
     DEFPUSHBUTTON   "&Create MP3...", IDC_CREATE_MP3, 8, 278, 84, 18
     PUSHBUTTON      "Cancel con&version", IDC_CANCEL_CONVERSION, 100, 278, 100, 18
 
+    LTEXT           "&Conversion progress:", IDC_PROGRESS_LABEL,
+                    8, 302, 180, 12
+    CONTROL         "", IDC_CONVERSION_PROGRESS, "msctls_progress32",
+                    PBS_SMOOTH | WS_CHILD | WS_VISIBLE, 8, 318, 480, 14
+
     LTEXT           "Discovering installed speech voices...",
-                    IDC_STATUS_TEXT, 8, 302, 480, 30
+                    IDC_STATUS_TEXT, 8, 336, 480, 30
 END
