@@ -2,12 +2,19 @@
 
 #include "resource.h"
 
+#include <shlobj.h>
+
+#include <algorithm>
+#include <filesystem>
+#include <vector>
+
 namespace spokenloom::app {
 namespace {
 
 struct OptionsDialogContext {
     audio::EncoderSettings* settings;
     bool* showTextEditor;
+    std::wstring* defaultOutputDirectory;
 };
 
 INT_PTR CALLBACK optionsDialogProcedure(
@@ -28,7 +35,8 @@ INT_PTR CALLBACK optionsDialogProcedure(
             reinterpret_cast<LONG_PTR>(context));
 
         if (context == nullptr || context->settings == nullptr ||
-            context->showTextEditor == nullptr) {
+            context->showTextEditor == nullptr ||
+            context->defaultOutputDirectory == nullptr) {
             return FALSE;
         }
 
@@ -62,6 +70,11 @@ INT_PTR CALLBACK optionsDialogProcedure(
             settings.targetBitrateBps,
             FALSE);
 
+        SetDlgItemTextW(
+            dialog,
+            IDC_DEFAULT_OUTPUT_DIRECTORY,
+            context->defaultOutputDirectory->c_str());
+
         CheckDlgButton(
             dialog,
             IDC_SHOW_TEXT_EDITOR,
@@ -72,9 +85,32 @@ INT_PTR CALLBACK optionsDialogProcedure(
 
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
+        case IDC_BROWSE_OUTPUT_DIRECTORY: {
+            std::vector<wchar_t> displayName(MAX_PATH + 1U, L'\\0');
+            BROWSEINFOW browse{};
+            browse.hwndOwner = dialog;
+            browse.pszDisplayName = displayName.data();
+            browse.lpszTitle = L"Choose the default folder for converted audiobooks";
+            browse.ulFlags = BIF_RETURNONLYFSDIRS | BIF_NEWDIALOGSTYLE | BIF_EDITBOX;
+
+            PIDLIST_ABSOLUTE selectedFolder = SHBrowseForFolderW(&browse);
+            if (selectedFolder != nullptr) {
+                std::vector<wchar_t> selectedPath(32'768, L'\\0');
+                if (SHGetPathFromIDListW(selectedFolder, selectedPath.data())) {
+                    SetDlgItemTextW(
+                        dialog,
+                        IDC_DEFAULT_OUTPUT_DIRECTORY,
+                        selectedPath.data());
+                }
+                CoTaskMemFree(selectedFolder);
+            }
+            return TRUE;
+        }
+
         case IDOK: {
             if (context == nullptr || context->settings == nullptr ||
-                context->showTextEditor == nullptr) {
+                context->showTextEditor == nullptr ||
+                context->defaultOutputDirectory == nullptr) {
                 EndDialog(dialog, IDCANCEL);
                 return TRUE;
             }
@@ -179,6 +215,49 @@ INT_PTR CALLBACK optionsDialogProcedure(
                 return TRUE;
             }
 
+            const int outputDirectoryLength =
+                GetWindowTextLengthW(GetDlgItem(dialog, IDC_DEFAULT_OUTPUT_DIRECTORY));
+            std::wstring outputDirectory(
+                static_cast<std::size_t>((std::max)(0, outputDirectoryLength)) + 1U,
+                L'\\0');
+            if (outputDirectoryLength > 0) {
+                GetDlgItemTextW(
+                    dialog,
+                    IDC_DEFAULT_OUTPUT_DIRECTORY,
+                    outputDirectory.data(),
+                    outputDirectoryLength + 1);
+            }
+            outputDirectory.resize(
+                static_cast<std::size_t>((std::max)(0, outputDirectoryLength)));
+            while (!outputDirectory.empty() &&
+                   (outputDirectory.back() == L' ' ||
+                    outputDirectory.back() == L'\\t')) {
+                outputDirectory.pop_back();
+            }
+            while (!outputDirectory.empty() &&
+                   (outputDirectory.front() == L' ' ||
+                    outputDirectory.front() == L'\\t')) {
+                outputDirectory.erase(outputDirectory.begin());
+            }
+
+            if (!outputDirectory.empty()) {
+                std::error_code directoryError;
+                if (!std::filesystem::is_directory(
+                        std::filesystem::path(outputDirectory),
+                        directoryError) || directoryError) {
+                    MessageBoxW(
+                        dialog,
+                        L"The default output folder must be an existing folder. "
+                        L"Use Browse to select one, or leave the field empty to choose a location for each single conversion.",
+                        L"Invalid output folder",
+                        MB_OK | MB_ICONWARNING);
+                    SetFocus(GetDlgItem(dialog, IDC_DEFAULT_OUTPUT_DIRECTORY));
+                    return TRUE;
+                }
+            }
+
+            *context->defaultOutputDirectory = std::move(outputDirectory);
+
             context->settings->outputContainer = opus
                 ? audio::OutputContainer::OggOpus
                 : audio::OutputContainer::Mp3;
@@ -217,9 +296,10 @@ INT_PTR showOptionsDialog(
     HINSTANCE instance,
     HWND owner,
     audio::EncoderSettings& settings,
-    bool& showTextEditor) {
+    bool& showTextEditor,
+    std::wstring& defaultOutputDirectory) {
 
-    OptionsDialogContext context{&settings, &showTextEditor};
+    OptionsDialogContext context{&settings, &showTextEditor, &defaultOutputDirectory};
 
     return DialogBoxParamW(
         instance,

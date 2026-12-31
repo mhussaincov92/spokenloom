@@ -20,6 +20,7 @@
 #include "audio/EncoderSettings.h"
 #include "audio/Sapi5ToMp3.h"
 #include "audio/Sapi5ToOpus.h"
+#include "documents/DocumentReader.h"
 #include "speech/VoiceCatalog.h"
 
 namespace {
@@ -28,6 +29,8 @@ constexpr wchar_t kWindowClassName[] = L"SpokenloomMainWindow";
 constexpr wchar_t kWindowTitle[] = L"Spokenloom - Audiobook Creator";
 constexpr UINT kConversionFinishedMessage = WM_APP + 1;
 constexpr UINT kConversionProgressMessage = WM_APP + 2;
+constexpr UINT kBatchItemStartedMessage = WM_APP + 3;
+constexpr UINT kBatchProgressMessage = WM_APP + 4;
 
 HINSTANCE g_instance = nullptr;
 HWND g_mainDialog = nullptr;
@@ -49,13 +52,154 @@ std::thread g_worker;
 std::stop_source g_stopSource;
 bool g_isConverting = false;
 bool g_showTextEditor = true;
+std::wstring g_defaultOutputDirectory;
+std::filesystem::path g_currentSourcePath;
+std::size_t g_batchCurrentIndex = 0;
+std::size_t g_batchTotal = 0;
+std::wstring g_batchCurrentName;
 
 struct ConversionCompletion {
     bool success{false};
     bool cancelled{false};
     std::wstring message;
     std::wstring destination;
+    bool batch{false};
+    std::size_t succeeded{0};
+    std::size_t failed{0};
 };
+
+struct BatchItemStarted {
+    std::size_t index{0};
+    std::size_t total{0};
+    std::wstring name;
+};
+
+void loadDefaultOutputDirectory() {
+    constexpr wchar_t keyPath[] = L"Software\\Spokenloom";
+    DWORD byteCount = 0;
+    const LSTATUS sizeResult = RegGetValueW(
+        HKEY_CURRENT_USER,
+        keyPath,
+        L"DefaultOutputDirectory",
+        RRF_RT_REG_SZ,
+        nullptr,
+        nullptr,
+        &byteCount);
+    if (sizeResult != ERROR_SUCCESS || byteCount < sizeof(wchar_t)) {
+        g_defaultOutputDirectory.clear();
+        return;
+    }
+
+    std::wstring value(byteCount / sizeof(wchar_t), L'\0');
+    const LSTATUS readResult = RegGetValueW(
+        HKEY_CURRENT_USER,
+        keyPath,
+        L"DefaultOutputDirectory",
+        RRF_RT_REG_SZ,
+        nullptr,
+        value.data(),
+        &byteCount);
+    if (readResult == ERROR_SUCCESS) {
+        if (!value.empty() && value.back() == L'\0') {
+            value.pop_back();
+        }
+        g_defaultOutputDirectory = std::move(value);
+    } else {
+        g_defaultOutputDirectory.clear();
+    }
+}
+
+void saveDefaultOutputDirectory() {
+    constexpr wchar_t keyPath[] = L"Software\\Spokenloom";
+    HKEY key = nullptr;
+    if (RegCreateKeyExW(
+            HKEY_CURRENT_USER,
+            keyPath,
+            0,
+            nullptr,
+            REG_OPTION_NON_VOLATILE,
+            KEY_SET_VALUE,
+            nullptr,
+            &key,
+            nullptr) != ERROR_SUCCESS) {
+        return;
+    }
+
+    const DWORD byteCount = static_cast<DWORD>(
+        (g_defaultOutputDirectory.size() + 1U) * sizeof(wchar_t));
+    RegSetValueExW(
+        key,
+        L"DefaultOutputDirectory",
+        0,
+        REG_SZ,
+        reinterpret_cast<const BYTE*>(g_defaultOutputDirectory.c_str()),
+        byteCount);
+    RegCloseKey(key);
+}
+
+std::wstring audioFileExtension(
+    spokenloom::audio::OutputContainer outputContainer) {
+    return outputContainer == spokenloom::audio::OutputContainer::OggOpus
+        ? L".opus"
+        : L".mp3";
+}
+
+bool buildUniqueOutputPath(
+    const std::filesystem::path& directory,
+    const std::wstring& requestedBaseName,
+    spokenloom::audio::OutputContainer outputContainer,
+    std::filesystem::path& destination,
+    std::string& error) {
+
+    error.clear();
+    std::error_code filesystemError;
+    if (!std::filesystem::is_directory(directory, filesystemError) ||
+        filesystemError) {
+        error = "The selected output folder no longer exists or cannot be accessed.";
+        return false;
+    }
+
+    std::wstring baseName = requestedBaseName;
+    while (!baseName.empty() &&
+           (baseName.back() == L' ' || baseName.back() == L'.')) {
+        baseName.pop_back();
+    }
+    if (baseName.empty()) {
+        baseName = L"Spokenloom audiobook";
+    }
+
+    const std::wstring extension = audioFileExtension(outputContainer);
+    for (std::size_t suffix = 1; suffix <= 10'000; ++suffix) {
+        std::wstring filename = baseName;
+        if (suffix > 1) {
+            filename += L" (" + std::to_wstring(suffix) + L")";
+        }
+        filename += extension;
+
+        const auto candidate = directory / filename;
+        filesystemError.clear();
+        const bool exists = std::filesystem::exists(candidate, filesystemError);
+        if (filesystemError) {
+            error = "Windows could not check whether the output filename already exists.";
+            return false;
+        }
+        if (!exists) {
+            destination = candidate;
+            return true;
+        }
+    }
+
+    error = "Too many files already use this audiobook name in the output folder.";
+    return false;
+}
+
+std::wstring suggestedAudioBaseName(const std::filesystem::path& sourcePath) {
+    if (sourcePath.empty()) {
+        return L"Spokenloom audiobook";
+    }
+    const std::wstring stem = sourcePath.stem().wstring();
+    return stem.empty() ? L"Spokenloom audiobook" : stem;
+}
 
 std::wstring channelName(spokenloom::audio::ChannelLayout channels) {
     return channels == spokenloom::audio::ChannelLayout::Stereo
@@ -415,7 +559,9 @@ void openTextFile(HWND owner) {
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = owner;
     dialog.lpstrFilter =
-        L"Text files (*.txt)\0*.txt\0All files (*.*)\0*.*\0\0";
+        L"Supported book files (*.txt;*.doc;*.docx;*.pdf;*.epub)\0"
+        L"*.txt;*.doc;*.docx;*.pdf;*.epub\0"
+        L"All files (*.*)\0*.*\0\0";
     dialog.lpstrFile = path.data();
     dialog.nMaxFile = static_cast<DWORD>(path.size());
     dialog.lpstrDefExt = L"txt";
@@ -425,36 +571,31 @@ void openTextFile(HWND owner) {
         return;
     }
 
-    std::ifstream file(std::filesystem::path(path.data()), std::ios::binary);
-    if (!file) {
-        MessageBoxW(owner, L"Spokenloom could not open that text file.",
-                    L"Open text", MB_OK | MB_ICONERROR);
-        return;
-    }
-
-    std::vector<char> bytes(
-        (std::istreambuf_iterator<char>(file)),
-        std::istreambuf_iterator<char>());
-
+    const std::filesystem::path sourcePath(path.data());
     std::wstring text;
-    if (!decodeTextFile(bytes, text)) {
-        MessageBoxW(owner,
-                    L"Spokenloom could not decode this text file. "
-                    L"Use UTF-8 or UTF-16 little-endian text.",
-                    L"Open text", MB_OK | MB_ICONERROR);
+    std::string error;
+    if (!spokenloom::documents::readDocumentText(sourcePath, text, error)) {
+        MessageBoxW(
+            owner,
+            utf8ToWide(error).c_str(),
+            L"Open book",
+            MB_OK | MB_ICONERROR);
         return;
     }
 
     SetWindowTextW(g_textEdit, text.c_str());
+    g_currentSourcePath = sourcePath;
 
+    const std::wstring documentName = sourcePath.filename().wstring();
     if (g_showTextEditor) {
         setStatus(
-            L"Loaded text file: " + std::wstring(path.data()) +
-            L". The text editor is ready.");
+            L"Loaded document: " + documentName +
+            L". " + std::to_wstring(text.size()) +
+            L" characters are ready. The text editor is visible.");
         SetFocus(g_textEdit);
     } else {
         setStatus(
-            L"Loaded text file: " + std::wstring(path.data()) +
+            L"Loaded document: " + documentName +
             L". " + std::to_wstring(text.size()) +
             L" characters are ready for conversion. The editor is hidden; "
             L"use Create audio to continue.");
@@ -467,8 +608,16 @@ void openTextFile(HWND owner) {
 bool chooseAudioDestination(
     HWND owner,
     spokenloom::audio::OutputContainer outputContainer,
+    const std::wstring& suggestedBaseName,
+    const std::filesystem::path& initialDirectory,
     std::wstring& destination) {
+
     std::vector<wchar_t> path(32'768, L'\0');
+    const std::wstring suggestedName =
+        suggestedBaseName + audioFileExtension(outputContainer);
+    const std::size_t copyLength =
+        (std::min)(suggestedName.size(), path.size() - 1U);
+    std::copy_n(suggestedName.data(), copyLength, path.data());
 
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
@@ -481,6 +630,11 @@ bool chooseAudioDestination(
     dialog.lpstrFile = path.data();
     dialog.nMaxFile = static_cast<DWORD>(path.size());
     dialog.lpstrDefExt = opus ? L"opus" : L"mp3";
+    const std::wstring initialDirectoryText =
+        initialDirectory.empty() ? std::wstring{} : initialDirectory.wstring();
+    dialog.lpstrInitialDir = initialDirectoryText.empty()
+        ? nullptr
+        : initialDirectoryText.c_str();
     dialog.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY;
 
     if (!GetSaveFileNameW(&dialog)) {
@@ -489,6 +643,55 @@ bool chooseAudioDestination(
 
     destination = path.data();
     return true;
+}
+
+bool chooseBatchFiles(
+    HWND owner,
+    std::vector<std::filesystem::path>& files) {
+
+    files.clear();
+    std::vector<wchar_t> selection(1'048'576, L'\0');
+
+    OPENFILENAMEW dialog{};
+    dialog.lStructSize = sizeof(dialog);
+    dialog.hwndOwner = owner;
+    dialog.lpstrFilter =
+        L"Supported book files (*.txt;*.doc;*.docx;*.pdf;*.epub)\0"
+        L"*.txt;*.doc;*.docx;*.pdf;*.epub\0"
+        L"All files (*.*)\0*.*\0\0";
+    dialog.lpstrFile = selection.data();
+    dialog.nMaxFile = static_cast<DWORD>(selection.size());
+    dialog.lpstrDefExt = L"txt";
+    dialog.Flags = OFN_FILEMUSTEXIST | OFN_PATHMUSTEXIST |
+        OFN_HIDEREADONLY | OFN_ALLOWMULTISELECT | OFN_EXPLORER;
+
+    if (!GetOpenFileNameW(&dialog)) {
+        return false;
+    }
+
+    const std::wstring first(selection.data());
+    std::size_t offset = first.size() + 1U;
+    if (selection[offset] == L'\0') {
+        const std::filesystem::path single(first);
+        if (spokenloom::documents::isSupportedDocument(single)) {
+            files.push_back(single);
+        }
+    } else {
+        const std::filesystem::path directory(first);
+        while (offset < selection.size() && selection[offset] != L'\0') {
+            const std::wstring filename(selection.data() + offset);
+            if (filename.empty()) {
+                break;
+            }
+            const auto candidate = directory / filename;
+            if (spokenloom::documents::isSupportedDocument(candidate)) {
+                files.push_back(candidate);
+            }
+            offset += filename.size() + 1U;
+        }
+    }
+
+    return !files.empty();
 }
 
 void setProgressValue(int percentage) {
