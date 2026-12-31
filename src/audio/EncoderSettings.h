@@ -6,7 +6,13 @@
 
 namespace spokenloom::audio {
 
+enum class OutputContainer : std::uint8_t {
+    Mp3,
+    OggOpus
+};
+
 struct EncoderSettings {
+    OutputContainer outputContainer{OutputContainer::Mp3};
     ChannelLayout outputChannels{ChannelLayout::Mono};
     std::uint32_t outputSampleRateHz{48'000};
 
