@@ -65,6 +65,33 @@ bool checkDocument(
     return true;
 }
 
+bool checkDocumentOrder(
+    const std::filesystem::path& path,
+    std::wstring_view firstRequiredText,
+    std::wstring_view secondRequiredText,
+    const char* description) {
+
+    std::wstring text;
+    std::string error;
+    if (!spokenloom::documents::readDocumentText(path, text, error)) {
+        std::cerr << "FAIL: " << description << ": " << error << "\n";
+        return false;
+    }
+
+    const std::size_t first = text.find(firstRequiredText);
+    const std::size_t second = text.find(secondRequiredText);
+    if (first == std::wstring::npos ||
+        second == std::wstring::npos ||
+        first >= second) {
+        std::cerr << "FAIL: " << description
+                  << ": content was missing or in the wrong order.\n";
+        return false;
+    }
+
+    std::cout << "PASS: " << description << "\n";
+    return true;
+}
+
 } // namespace
 
 int main() {
@@ -159,14 +186,16 @@ int main() {
         std::cout << "PASS: DOC, PDF, DOCX, and EPUB extensions are recognised.\n";
     }
 
-    ok = checkDocument(
+    ok = checkDocumentOrder(
         docx,
+        L"Word paragraph one.",
         L"Word paragraph two.",
-        "DOCX paragraph extraction") && ok;
-    ok = checkDocument(
+        "DOCX paragraph order") && ok;
+    ok = checkDocumentOrder(
         epub,
+        L"First chapter comes first.",
         L"Second chapter comes second.",
-        "EPUB spine reading-order extraction") && ok;
+        "EPUB spine chapter order") && ok;
     ok = checkDocument(
         txt,
         L"Plain text importer works.",
