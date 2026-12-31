@@ -6,6 +6,7 @@
 #include <fstream>
 #include <iostream>
 #include <iterator>
+#include <memory>
 #include <string>
 #include <span>
 #include <system_error>
@@ -53,6 +54,10 @@ struct OggInspection {
     std::uint64_t finalGranulePosition{0};
     std::uint16_t preSkip{0};
     std::uint32_t inputRate{0};
+    std::uint8_t channels{0};
+    std::uint64_t decodedFrames{0};
+    bool decoderAcceptedAllPackets{false};
+    bool decodedNonSilentAudio{false};
     std::size_t pageCount{0};
     std::string error;
 };
@@ -81,6 +86,10 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
         result.error = "Could not read the complete Ogg output file.";
         return result;
     }
+
+    std::unique_ptr<OpusDecoder, decltype(&opus_decoder_destroy)> decoder(
+        nullptr, &opus_decoder_destroy);
+    result.decoderAcceptedAllPackets = true;
 
     std::size_t offset = 0;
     while (offset < bytes.size()) {
@@ -131,6 +140,7 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
             if (bodySize >= 19U &&
                 std::memcmp(bytes.data() + bodyOffset, "OpusHead", 8) == 0) {
                 result.hasOpusHead = true;
+                result.channels = bytes[bodyOffset + 9];
                 result.preSkip = static_cast<std::uint16_t>(
                     bytes[bodyOffset + 10] |
                     (static_cast<std::uint16_t>(bytes[bodyOffset + 11]) << 8U));
@@ -141,6 +151,45 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
                 std::memcmp(bytes.data() + bodyOffset, "OpusTags", 8) == 0;
         } else {
             result.hasAudioPacket = result.hasAudioPacket || bodySize > 0;
+            if (bodySize > 0 && result.hasOpusHead) {
+                if (decoder == nullptr) {
+                    int decoderError = OPUS_OK;
+                    decoder.reset(opus_decoder_create(
+                        static_cast<opus_int32>(result.inputRate),
+                        static_cast<int>(result.channels),
+                        &decoderError));
+                    if (decoder == nullptr || decoderError != OPUS_OK) {
+                        result.error = "libopus could not create a decoder for its test output.";
+                        return result;
+                    }
+                }
+
+                const auto* packet = bytes.data() + bodyOffset;
+                std::vector<opus_int16> decoded(
+                    static_cast<std::size_t>(result.inputRate) * 120U / 1000U *
+                    result.channels);
+                const int decodedSamples = opus_decode(
+                    decoder.get(),
+                    packet,
+                    static_cast<opus_int32>(bodySize),
+                    decoded.data(),
+                    static_cast<int>(result.inputRate * 120U / 1000U),
+                    0);
+                if (decodedSamples < 0) {
+                    result.decoderAcceptedAllPackets = false;
+                    result.error = "libopus rejected an encoded audio packet.";
+                    return result;
+                }
+                result.decodedFrames += static_cast<std::uint64_t>(decodedSamples);
+                result.decodedNonSilentAudio =
+                    result.decodedNonSilentAudio ||
+                    std::any_of(
+                        decoded.begin(),
+                        decoded.begin() + static_cast<std::ptrdiff_t>(
+                            static_cast<std::size_t>(decodedSamples) *
+                            result.channels),
+                        [](opus_int16 sample) { return sample != 0; });
+            }
         }
 
         result.lastPageHasEos = (flags & 0x04U) != 0;
@@ -155,7 +204,10 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
         result.hasOpusHead &&
         result.hasOpusTags &&
         result.hasAudioPacket &&
-        result.lastPageHasEos;
+        result.lastPageHasEos &&
+        decoder != nullptr &&
+        result.decoderAcceptedAllPackets &&
+        result.decodedNonSilentAudio;
     if (!result.valid && result.error.empty()) {
         result.error = "Ogg Opus headers, audio packets, or EOS page are missing.";
     }
@@ -227,7 +279,10 @@ bool runEncodingCase(
         inspection.preSkip + frameCount * 48'000ULL / sampleRate;
     const bool correct = inspection.valid &&
         inspection.inputRate == sampleRate &&
-        inspection.finalGranulePosition == expectedGranule;
+        inspection.finalGranulePosition == expectedGranule &&
+        inspection.finalGranulePosition >= inspection.preSkip &&
+        inspection.decodedFrames * 48'000ULL / sampleRate >=
+            inspection.finalGranulePosition;
 
     if (!correct) {
         std::cerr << "Generated Ogg Opus validation failed: "
@@ -240,6 +295,7 @@ bool runEncodingCase(
                   << (channelCount == 1 ? "mono" : "stereo")
                   << ", " << bitrate << " bps; "
                   << inspection.pageCount << " Ogg pages; "
+                  << inspection.decodedFrames << " decoded samples/channel; "
                   << "final granule position " << inspection.finalGranulePosition
                   << "\n";
     }
