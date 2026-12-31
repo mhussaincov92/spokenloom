@@ -79,6 +79,17 @@ References:
 - [Opus encoder API](https://opus-codec.org/docs/opus_api-1.6/group__opus__encoder.html)
 - [RFC 7845 — Ogg Opus](https://www.rfc-editor.org/rfc/rfc7845)
 
+### Current encoder implementation
+
+The current feature branch implements the two streaming output paths as follows:
+
+- **MP3:** Windows Media Foundation Sink Writer. Spokenloom asks the installed Windows MP3 encoder for its available output media types and accepts only an exact sample-rate, channel-count, and bitrate match. The bitrate field is editable, but MP3 values remain constrained by the Windows encoder's advertised MPEG Layer III combinations.
+- **Ogg Opus:** statically linked libopus plus Spokenloom's Ogg page writer. PCM is encoded in 20 ms frames and written directly to the final `.opus` file. The encoder retains only the incomplete frame needed between input blocks, writes OpusHead/OpusTags, computes Ogg page checksums, and writes the final end-of-stream page with a granule position that trims final-frame padding.
+- **Opus bitrate:** users may enter a value from 500 to 512000 bits per second. Spokenloom passes that exact value to libopus and rejects values outside its range; it does not clamp them.
+- **Opus channels and rates:** one or two channels; input rates are 8000, 12000, 16000, 24000, or 48000 Hz. The 48 kHz Ogg granule timebase is independent of the input rate.
+
+The Opus dependency is pinned to upstream libopus v1.6 and is statically linked so the packaged application does not need a separate Opus DLL. The upstream licence and notices must accompany redistributed builds.
+
 ## Large output files
 
 The streaming pipeline writes directly to the final encoder/container. It does not first build a large RIFF/WAV file. File-size counters and offsets must be 64-bit, and long-file tests must cover outputs beyond 4 GiB where the selected format, filesystem, and test environment support them.
