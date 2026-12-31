@@ -17,7 +17,7 @@ BEGIN
     EDITTEXT        IDC_OUTPUT_SAMPLE_RATE, 104, 62, 100, 16,
                     ES_AUTOHSCROLL | ES_NUMBER | WS_TABSTOP
 
-    LTEXT           "Custom rates are checked against the selected encoder. Higher rates cannot restore detail missing from the source.",
+    LTEXT           "The Windows MP3 encoder supports 32000, 44100, and 48000 Hz. Other rates are rejected, not silently resampled.",
                     IDC_SAMPLE_RATE_HELP, 8, 86, 312, 24
 
     LTEXT           "Target bitrate (bps):", -1, 8, 119, 92, 12
@@ -54,8 +54,8 @@ BEGIN
     LTEXT           "The text editor is hidden. Use File > Open text... to choose a text file for conversion.",
                     IDC_TEXT_MODE_HELP, 8, 74, 480, 42
 
-    DEFPUSHBUTTON   "Create MP3...", IDC_CREATE_MP3, 8, 278, 84, 18
-    PUSHBUTTON      "Cancel conversion", IDC_CANCEL_CONVERSION, 100, 278, 100, 18
+    DEFPUSHBUTTON   "&Create MP3...", IDC_CREATE_MP3, 8, 278, 84, 18
+    PUSHBUTTON      "Cancel con&version", IDC_CANCEL_CONVERSION, 100, 278, 100, 18
 
     LTEXT           "Discovering installed speech voices...",
                     IDC_STATUS_TEXT, 8, 302, 480, 30
