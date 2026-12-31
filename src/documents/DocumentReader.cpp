@@ -2,6 +2,7 @@
 
 #include <windows.h>
 #include <filter.h>
+#include <filterr.h>
 #include <ntquery.h>
 #include <wrl/client.h>
 
