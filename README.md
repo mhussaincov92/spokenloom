@@ -14,7 +14,7 @@ Spokenloom turns text into audiobooks using local speech engines and direct audi
 - Direct writing to the final MP3 destination; no intermediate WAV file.
 - Output options for mono/stereo, sample rate, and bitrate.
 
-**OneCore voices are currently discovered and displayed but are not yet connected to synthesis/export.** MP3 export currently uses SAPI 5 voices.
+**OneCore voices are currently discovered and displayed but are not yet connected to synthesis/export.** MP3 export currently uses SAPI 5 voices. The optional NaturalVoiceSAPIAdapter path can expose Narrator Natural voices as SAPI voices if the adapter is separately installed and functioning.
 
 ## Microsoft voice families
 

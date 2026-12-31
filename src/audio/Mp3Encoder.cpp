@@ -73,10 +73,29 @@ bool isSupportedCombination(
         return false;
     }
 
+    // The Windows MP3 encoder excludes the 80-160 kbps combinations at
+    // 8 kHz, 11.025 kHz, and 12 kHz.
+    const bool lowMpeg2Rate =
+        sampleRateHz == 8'000 ||
+        sampleRateHz == 11'025 ||
+        sampleRateHz == 12'000;
+
+    if (lowMpeg2Rate && bitrateBps >= 80'000) {
+        return false;
+    }
+
+    // The Windows encoder documents no 8/16/24 kbps stereo output at 8 kHz.
+    if (sampleRateHz == 8'000 &&
+        channels == ChannelLayout::Stereo &&
+        (bitrateBps == 8'000 || bitrateBps == 16'000 || bitrateBps == 24'000)) {
+        return false;
+    }
+
     if (hasValue(mpeg2Bitrates, bitrateBps)) {
         return true;
     }
 
+    // Additional Windows encoder combinations beyond the standard tables.
     if (bitrateBps == 18'000 || bitrateBps == 20'000) {
         if (sampleRateHz == 11'025 || sampleRateHz == 12'000) {
             return true;
@@ -164,8 +183,8 @@ Mp3Encoder::Mp3Encoder() {
     capabilities_.supportsCustomBitrate = false;
     capabilities_.supportedBitratesBps = {
         8'000, 16'000, 24'000, 32'000, 40'000, 48'000, 56'000,
-        64'000, 80'000, 96'000, 112'000, 128'000, 144'000,
-        160'000, 192'000, 224'000, 256'000, 320'000
+        18'000, 20'000, 64'000, 80'000, 96'000, 112'000,
+        128'000, 144'000, 160'000, 192'000, 224'000, 256'000, 320'000
     };
 }
 

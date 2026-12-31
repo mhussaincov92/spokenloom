@@ -58,6 +58,8 @@ Channel layout and sample rate are first-class output settings, independent of w
 
 ## Milestone 1 — First usable release: MP3
 
+**Implementation status (2026-12-31):** The first SAPI 5 → Windows Media Foundation MP3 code path and basic GUI workflow have been added. The Windows x64 CI build succeeds and uploads a test executable. Actual voice output, file playback, NVDA operation, and long-book behaviour still require manual testing on Windows. OneCore voices are discovered and listed; their synthesis provider remains a follow-up task. Narrator Natural voices can be discovered through SAPI if an optional compatible adapter is installed.
+
 MP3 is the first encoder because it is widely supported and easy for users to test.
 
 - Discover and select installed SAPI 5 voices.
