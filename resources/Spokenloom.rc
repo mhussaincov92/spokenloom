@@ -1,25 +1,32 @@
 #include <windows.h>
 #include "../src/app/resource.h"
 
-IDD_OPTIONS DIALOGEX 0, 0, 300, 156
+IDD_OPTIONS DIALOGEX 0, 0, 330, 192
 STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Spokenloom Options"
 FONT 9, "Segoe UI"
 BEGIN
     LTEXT           "Output channels:", -1, 8, 10, 82, 12
-    COMBOBOX        IDC_OUTPUT_CHANNELS, 96, 8, 190, 60,
+    COMBOBOX        IDC_OUTPUT_CHANNELS, 104, 8, 216, 60,
                     CBS_DROPDOWNLIST | WS_VSCROLL | WS_TABSTOP
 
     LTEXT           "Mono is usually efficient for narration. Stereo keeps two-channel audio; mono sources are duplicated to both channels.",
-                    IDC_CHANNELS_HELP, 8, 31, 282, 24
+                    IDC_CHANNELS_HELP, 8, 31, 312, 24
 
-    LTEXT           "Output sample rate (Hz):", -1, 8, 64, 84, 12
-    EDITTEXT        IDC_OUTPUT_SAMPLE_RATE, 96, 62, 90, 16,
+    LTEXT           "Output sample rate (Hz):", -1, 8, 64, 92, 12
+    EDITTEXT        IDC_OUTPUT_SAMPLE_RATE, 104, 62, 100, 16,
                     ES_AUTOHSCROLL | ES_NUMBER | WS_TABSTOP
 
     LTEXT           "Custom rates are checked against the selected encoder. Higher rates cannot restore detail missing from the source.",
-                    IDC_SAMPLE_RATE_HELP, 8, 86, 282, 24
+                    IDC_SAMPLE_RATE_HELP, 8, 86, 312, 24
 
-    DEFPUSHBUTTON   "OK", IDOK, 180, 130, 50, 16
-    PUSHBUTTON      "Cancel", IDCANCEL, 236, 130, 50, 16
+    LTEXT           "Target bitrate (bps):", -1, 8, 119, 92, 12
+    EDITTEXT        IDC_OUTPUT_BITRATE, 104, 117, 100, 16,
+                    ES_AUTOHSCROLL | ES_NUMBER | WS_TABSTOP
+
+    LTEXT           "The selected encoder may support only specific values. Unsupported values are reported, never silently changed.",
+                    IDC_BITRATE_HELP, 8, 140, 312, 24
+
+    DEFPUSHBUTTON   "OK", IDOK, 220, 168, 48, 16
+    PUSHBUTTON      "Cancel", IDCANCEL, 272, 168, 48, 16
 END

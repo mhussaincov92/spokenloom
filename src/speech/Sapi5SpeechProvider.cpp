@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
-#include <array>
 #include <cstdint>
 #include <limits>
 #include <string>
@@ -40,6 +39,45 @@ private:
     HRESULT result_{E_FAIL};
     bool shouldUninitialize_{false};
 };
+
+std::string toUtf8(std::wstring_view value) {
+    if (value.empty()) {
+        return {};
+    }
+    if (value.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
+        return {};
+    }
+
+    const int sourceLength = static_cast<int>(value.size());
+    const int required = WideCharToMultiByte(
+        CP_UTF8,
+        WC_ERR_INVALID_CHARS,
+        value.data(),
+        sourceLength,
+        nullptr,
+        0,
+        nullptr,
+        nullptr);
+
+    if (required <= 0) {
+        return {};
+    }
+
+    std::string result(static_cast<std::size_t>(required), '\0');
+    if (WideCharToMultiByte(
+            CP_UTF8,
+            WC_ERR_INVALID_CHARS,
+            value.data(),
+            sourceLength,
+            result.data(),
+            required,
+            nullptr,
+            nullptr) != required) {
+        return {};
+    }
+
+    return result;
+}
 
 std::string hresultText(const char* operation, HRESULT result) {
     char buffer[160]{};
@@ -125,7 +163,6 @@ std::size_t chooseChunkEnd(std::wstring_view text, std::size_t start) {
         return start + boundary + 1;
     }
 
-    // Do not split a UTF-16 surrogate pair.
     if (hardEnd > start &&
         text[hardEnd - 1] >= 0xD800 &&
         text[hardEnd - 1] <= 0xDBFF &&
@@ -140,7 +177,6 @@ std::size_t chooseChunkEnd(std::wstring_view text, std::size_t start) {
 
 bool deliverRawPcm(
     const std::vector<std::uint8_t>& bytes,
-    const audio::AudioFormat& format,
     IAudioStreamSink& sink,
     std::string& error) {
 
@@ -179,7 +215,6 @@ bool deliverRawPcm(
         sampleOffset += blockSamples;
     }
 
-    (void)format;
     return true;
 }
 
@@ -234,7 +269,6 @@ bool renderChunk(
     const std::wstring chunkText(chunk);
     result = voice->Speak(chunkText.c_str(), SPF_DEFAULT, nullptr);
 
-    // Detach the output before reading the completed memory stream.
     const HRESULT resetResult = voice->SetOutput(nullptr, FALSE);
     speechStream.Reset();
 
@@ -300,7 +334,7 @@ bool renderChunk(
         offset += received;
     }
 
-    return deliverRawPcm(audioBytes, {}, sink, error);
+    return deliverRawPcm(audioBytes, sink, error);
 }
 
 } // namespace
@@ -308,9 +342,8 @@ bool renderChunk(
 Sapi5SpeechProvider::Sapi5SpeechProvider(SpeechVoiceInfo voice)
     : voice_(std::move(voice)) {
 
-    providerInfo_.id = "sapi5:" + std::string(voice_.id.begin(), voice_.id.end());
-    providerInfo_.displayName =
-        "SAPI 5 - " + std::string(voice_.displayName.begin(), voice_.displayName.end());
+    providerInfo_.id = "sapi5:" + toUtf8(voice_.id);
+    providerInfo_.displayName = "SAPI 5 - " + toUtf8(voice_.displayName);
     providerInfo_.requiresNetwork = false;
 }
 

@@ -5,6 +5,7 @@
 
 #include <mfapi.h>
 #include <mfobjects.h>
+#include <mfidl.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
 

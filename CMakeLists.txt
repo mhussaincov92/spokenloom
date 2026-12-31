@@ -18,6 +18,7 @@ add_executable(Spokenloom WIN32
     src/speech/VoiceCatalog.cpp
     src/speech/Sapi5SpeechProvider.cpp
     src/audio/Mp3Encoder.cpp
+    src/audio/Sapi5ToMp3.cpp
     resources/Spokenloom.rc
 )
 
@@ -37,6 +38,7 @@ target_compile_definitions(Spokenloom PRIVATE
 target_link_libraries(Spokenloom PRIVATE
     comctl32
     user32
+    comdlg32
     ole32
     sapi
     windowsapp

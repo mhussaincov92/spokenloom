@@ -38,6 +38,11 @@ INT_PTR CALLBACK optionsDialogProcedure(
             IDC_OUTPUT_SAMPLE_RATE,
             settings->outputSampleRateHz,
             FALSE);
+        SetDlgItemInt(
+            dialog,
+            IDC_OUTPUT_BITRATE,
+            settings->targetBitrateBps,
+            FALSE);
 
         return TRUE;
     }
@@ -50,20 +55,37 @@ INT_PTR CALLBACK optionsDialogProcedure(
                 return TRUE;
             }
 
-            BOOL translated = FALSE;
+            BOOL sampleRateTranslated = FALSE;
             const UINT sampleRate = GetDlgItemInt(
                 dialog,
                 IDC_OUTPUT_SAMPLE_RATE,
-                &translated,
+                &sampleRateTranslated,
                 FALSE);
 
-            if (!translated || sampleRate == 0) {
+            if (!sampleRateTranslated || sampleRate == 0) {
                 MessageBoxW(
                     dialog,
                     L"Enter a positive sample rate in hertz.",
                     L"Invalid sample rate",
                     MB_OK | MB_ICONWARNING);
                 SetFocus(GetDlgItem(dialog, IDC_OUTPUT_SAMPLE_RATE));
+                return TRUE;
+            }
+
+            BOOL bitrateTranslated = FALSE;
+            const UINT bitrate = GetDlgItemInt(
+                dialog,
+                IDC_OUTPUT_BITRATE,
+                &bitrateTranslated,
+                FALSE);
+
+            if (!bitrateTranslated || bitrate == 0) {
+                MessageBoxW(
+                    dialog,
+                    L"Enter a positive target bitrate in bits per second.",
+                    L"Invalid bitrate",
+                    MB_OK | MB_ICONWARNING);
+                SetFocus(GetDlgItem(dialog, IDC_OUTPUT_BITRATE));
                 return TRUE;
             }
 
@@ -88,6 +110,7 @@ INT_PTR CALLBACK optionsDialogProcedure(
                 ? audio::ChannelLayout::Stereo
                 : audio::ChannelLayout::Mono;
             settings->outputSampleRateHz = sampleRate;
+            settings->targetBitrateBps = bitrate;
 
             EndDialog(dialog, IDOK);
             return TRUE;
