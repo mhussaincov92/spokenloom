@@ -59,3 +59,40 @@ endif()
 set_target_properties(Spokenloom PROPERTIES
     OUTPUT_NAME "Spokenloom"
 )
+
+# This small console program runs the real Media Foundation MP3 encoder on
+# Windows CI. It tests the same Mp3Encoder class used by the application,
+# then inspects the installed MFT's accepted input/output media types.
+add_executable(SpokenloomMp3RuntimeProbe
+    tests/Mp3RuntimeProbe.cpp
+    src/audio/Mp3Encoder.cpp
+)
+
+target_include_directories(SpokenloomMp3RuntimeProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+target_compile_features(SpokenloomMp3RuntimeProbe PRIVATE cxx_std_20)
+
+target_compile_definitions(SpokenloomMp3RuntimeProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+
+target_link_libraries(SpokenloomMp3RuntimeProbe PRIVATE
+    ole32
+    mfplat
+    mfreadwrite
+    mfuuid
+)
+
+if(MSVC)
+    target_compile_options(SpokenloomMp3RuntimeProbe PRIVATE
+        /W4
+        /permissive-
+        /utf-8
+        /EHsc
+    )
+endif()
