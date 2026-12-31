@@ -568,7 +568,7 @@ void beginAudioConversion(HWND window) {
     if (voiceIndex < 0 ||
         static_cast<std::size_t>(voiceIndex) >= g_voices.size()) {
         MessageBoxW(window, L"Refresh the speech voice list and try again.",
-                    L"Create MP3", MB_OK | MB_ICONWARNING);
+                    L"Create audio", MB_OK | MB_ICONWARNING);
         return;
     }
 
@@ -922,7 +922,7 @@ LRESULT CALLBACK mainWindowProcedure(
         if (completion->success) {
             setProgressValue(100);
             setStatus(
-                L"Conversion complete. MP3 saved to: " +
+                L"Conversion complete. Audio saved to: " +
                 completion->destination);
             MessageBoxW(
                 window,
