@@ -44,3 +44,5 @@
 #define IDC_SAPI_RATE_SLIDER         1113
 #define IDC_SAPI_RATE_VALUE          1114
 #define IDC_SAPI_RATE_HELP           1115
+
+#define IDC_PROGRESS_PERCENT        1212

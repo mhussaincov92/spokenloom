@@ -82,12 +82,14 @@ BEGIN
     PUSHBUTTON      "Cancel con&version", IDC_CANCEL_CONVERSION, 100, 278, 100, 18
 
     LTEXT           "&Conversion progress:", IDC_PROGRESS_LABEL,
-                    8, 302, 180, 12
+                    8, 302, 300, 18
+    LTEXT           "0% complete", IDC_PROGRESS_PERCENT,
+                    390, 300, 98, 22, SS_RIGHT | SS_CENTERIMAGE
     CONTROL         "", IDC_CONVERSION_PROGRESS, "msctls_progress32",
-                    PBS_SMOOTH | PBS_MARQUEE | WS_CHILD | WS_VISIBLE, 8, 318, 480, 14
+                    PBS_SMOOTH | PBS_MARQUEE | WS_CHILD | WS_VISIBLE, 8, 322, 480, 32
 
     LTEXT           "Discovering installed speech voices...",
-                    IDC_STATUS_TEXT, 8, 336, 480, 30
+                    IDC_STATUS_TEXT, 8, 356, 480, 30
 END
 
 IDD_THIRD_PARTY_NOTICES DIALOGEX 0, 0, 520, 380

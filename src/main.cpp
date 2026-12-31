@@ -50,6 +50,7 @@ HWND g_cancelButton = nullptr;
 HWND g_statusText = nullptr;
 HWND g_progressLabel = nullptr;
 HWND g_progressBar = nullptr;
+HWND g_progressPercent = nullptr;
 int g_lastAnnouncedProgress = -10;
 spokenloom::app::LiveRegionAnnouncer g_statusAnnouncer;
 int g_sapiRateAdjustment = spokenloom::speech::kDefaultSapiRateAdjustment;
@@ -462,8 +463,8 @@ void layoutMainDialog(HWND dialog) {
 
     const int buttonY = (std::max)(100, height - 112);
     const int progressLabelY = buttonY + 34;
-    const int progressBarY = buttonY + 50;
-    const int statusY = (std::max)(progressBarY + 20, height - 34);
+    const int progressBarY = buttonY + 54;
+    const int statusY = (std::max)(progressBarY + 42, height - 34);
 
     if (g_showTextEditor) {
         if (g_textLabel != nullptr) {
@@ -484,10 +485,20 @@ void layoutMainDialog(HWND dialog) {
         MoveWindow(g_cancelButton, 164, buttonY, 160, 30, TRUE);
     }
     if (g_progressLabel != nullptr) {
-        MoveWindow(g_progressLabel, 16, progressLabelY, usableWidth, 14, TRUE);
+        MoveWindow(g_progressLabel, 16, progressLabelY, usableWidth - 96, 18, TRUE);
+    }
+    if (g_progressPercent != nullptr) {
+        MoveWindow(
+            g_progressPercent,
+            width - 112,
+            progressLabelY - 2,
+            96,
+            22,
+            TRUE);
     }
     if (g_progressBar != nullptr) {
-        MoveWindow(g_progressBar, 16, progressBarY, usableWidth, 16, TRUE);
+        // A taller, high-contrast native bar is easier to locate visually.
+        MoveWindow(g_progressBar, 16, progressBarY, usableWidth, 34, TRUE);
     }
     if (g_statusText != nullptr) {
         MoveWindow(g_statusText, 16, statusY, usableWidth, 30, TRUE);
@@ -726,6 +737,16 @@ void setProgressValue(int percentage) {
     SendMessageW(g_progressBar, PBM_SETRANGE32, 0, 100);
     SendMessageW(g_progressBar, PBM_SETPOS, safePercentage, 0);
     SendMessageW(g_progressBar, PBM_SETSTATE, PBST_NORMAL, 0);
+    if (g_progressPercent != nullptr && IsWindow(g_progressPercent)) {
+        const std::wstring percentText =
+            std::to_wstring(safePercentage) + L"% complete";
+        SetWindowTextW(g_progressPercent, percentText.c_str());
+        NotifyWinEvent(
+            EVENT_OBJECT_NAMECHANGE,
+            g_progressPercent,
+            OBJID_CLIENT,
+            CHILDID_SELF);
+    }
     NotifyWinEvent(
         EVENT_OBJECT_VALUECHANGE,
         g_progressBar,
@@ -737,6 +758,10 @@ void startProgressIndicator() {
     g_lastAnnouncedProgress = -10;
     if (g_progressLabel != nullptr) {
         ShowWindow(g_progressLabel, SW_SHOW);
+    }
+    if (g_progressPercent != nullptr) {
+        SetWindowTextW(g_progressPercent, L"0% complete");
+        ShowWindow(g_progressPercent, SW_SHOW);
     }
     if (g_progressBar != nullptr) {
         ShowWindow(g_progressBar, SW_SHOW);
@@ -875,6 +900,7 @@ void beginAudioConversion(HWND window) {
             ? L"Ogg Opus"
             : L"MP3";
     setStatus(
+        L"Conversion started. Use Cancel conversion to stop this job. "
         L"Generating speech and encoding " + outputDescription + L" with " +
         (selectedVoice.vendor.empty()
             ? selectedVoice.displayName
@@ -1045,6 +1071,7 @@ void beginBatchConversion(HWND window) {
 
     setStatus(
         L"Batch queued: " + std::to_wstring(files.size()) +
+        L" books. Use Cancel conversion at any time to stop after the current speech segment. " +
         L" books. Spokenloom will convert them one at a time using " +
         voiceLabel(selectedVoice) + L".");
 
@@ -1287,6 +1314,7 @@ INT_PTR CALLBACK mainContentDialogProcedure(
         g_statusText = GetDlgItem(dialog, IDC_STATUS_TEXT);
         g_progressLabel = GetDlgItem(dialog, IDC_PROGRESS_LABEL);
         g_progressBar = GetDlgItem(dialog, IDC_CONVERSION_PROGRESS);
+        g_progressPercent = GetDlgItem(dialog, IDC_PROGRESS_PERCENT);
 
         // Expose the changing status as a polite UI Automation live region
         // so NVDA announces useful updates instead of only beeping.
@@ -1296,13 +1324,15 @@ INT_PTR CALLBACK mainContentDialogProcedure(
             g_textLabel == nullptr || g_textEdit == nullptr ||
             g_textModeHelp == nullptr || g_createButton == nullptr ||
             g_cancelButton == nullptr || g_statusText == nullptr ||
-            g_progressLabel == nullptr || g_progressBar == nullptr) {
+            g_progressLabel == nullptr || g_progressBar == nullptr ||
+            g_progressPercent == nullptr) {
             return FALSE;
         }
 
         EnableWindow(g_cancelButton, FALSE);
         ShowWindow(g_progressLabel, SW_HIDE);
         ShowWindow(g_progressBar, SW_HIDE);
+        ShowWindow(g_progressPercent, SW_HIDE);
         SendMessageW(g_progressBar, PBM_SETRANGE32, 0, 100);
         SendMessageW(g_progressBar, PBM_SETPOS, 0, 0);
         refreshVoices();
