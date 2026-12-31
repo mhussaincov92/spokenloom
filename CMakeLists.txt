@@ -281,6 +281,8 @@ add_executable(SpokenloomOpenAiCompatibleRuntimeProbe
     tests/OpenAiCompatibleRuntimeProbe.cpp
     src/speech/OpenAiCompatibleRequest.cpp
     src/speech/OpenAiCompatibleSpeechProvider.cpp
+    src/speech/Sapi5SpeechProvider.cpp
+    src/speech/SapiRateAdjustment.cpp
     src/audio/Sapi5ToMp3.cpp
     src/audio/Sapi5ToOpus.cpp
     src/audio/Mp3Encoder.cpp
@@ -303,6 +305,7 @@ target_link_libraries(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
     mfreadwrite
     mfuuid
     ole32
+    sapi
     ws2_32
     opus
 )
