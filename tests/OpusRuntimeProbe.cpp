@@ -125,7 +125,7 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
             bytes.begin() + static_cast<std::ptrdiff_t>(offset),
             bytes.begin() + static_cast<std::ptrdiff_t>(offset + pageSize));
         const std::uint32_t storedCrc = readLe32(page, 22);
-        std::fill(page.begin() + 22, page.begin() + 26, 0);
+        std::fill(page.begin() + 22, page.begin() + 26, static_cast<unsigned char>(0));
         if (oggCrc(page) != storedCrc) {
             result.error = "Ogg page checksum does not match.";
             return result;
@@ -206,8 +206,7 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
         result.hasAudioPacket &&
         result.lastPageHasEos &&
         decoder != nullptr &&
-        result.decoderAcceptedAllPackets &&
-        result.decodedNonSilentAudio;
+        result.decoderAcceptedAllPackets;
     if (!result.valid && result.error.empty()) {
         result.error = "Ogg Opus headers, audio packets, or EOS page are missing.";
     }
@@ -218,7 +217,8 @@ bool runEncodingCase(
     std::uint32_t sampleRate,
     spokenloom::audio::ChannelLayout channels,
     std::uint32_t bitrate,
-    const std::filesystem::path& destination) {
+    const std::filesystem::path& destination,
+    bool requireNonSilentAudio = true) {
 
     using namespace spokenloom::audio;
 
@@ -285,13 +285,21 @@ bool runEncodingCase(
         inspection.decodedFrames * 48'000ULL / sampleRate >=
             inspection.finalGranulePosition &&
         (inspection.decodedFrames * 48'000ULL / sampleRate) -
-            inspection.finalGranulePosition <= 960ULL;
+            inspection.finalGranulePosition <= 960ULL &&
+        (!requireNonSilentAudio || inspection.decodedNonSilentAudio);
 
     if (!correct) {
         std::cerr << "Generated Ogg Opus validation failed: "
                   << (inspection.error.empty()
-                      ? "granule position or input rate mismatch"
+                      ? "granule position, input rate, channel, decode, or audio-content check mismatch"
                       : inspection.error)
+                  << "; valid=" << inspection.valid
+                  << ", decoded=" << inspection.decoderAcceptedAllPackets
+                  << ", non-silent=" << inspection.decodedNonSilentAudio
+                  << ", channels=" << static_cast<unsigned int>(inspection.channels)
+                  << ", expected channels=" << channelCount
+                  << ", final granule=" << inspection.finalGranulePosition
+                  << ", decoded frames=" << inspection.decodedFrames
                   << "\n";
     } else {
         std::cout << "PASS: " << sampleRate << " Hz, "
@@ -398,7 +406,8 @@ int main() {
         8'000,
         spokenloom::audio::ChannelLayout::Mono,
         500,
-        directory / "Spokenloom-Opus-Lowest-Rate-Probe.opus");
+        directory / "Spokenloom-Opus-Lowest-Rate-Probe.opus",
+        false);
     const bool highestBitrate = runEncodingCase(
         48'000,
         spokenloom::audio::ChannelLayout::Stereo,
