@@ -50,12 +50,14 @@ void describeMediaType(const wchar_t* prefix, IMFMediaType* type) {
     UINT32 bits = 0;
     UINT32 averageBytes = 0;
     UINT32 blockAlign = 0;
+    UINT32 userDataSize = 0;
 
     getU32(type, MF_MT_AUDIO_SAMPLES_PER_SECOND, rate);
     getU32(type, MF_MT_AUDIO_NUM_CHANNELS, channels);
     getU32(type, MF_MT_AUDIO_BITS_PER_SAMPLE, bits);
     getU32(type, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, averageBytes);
     getU32(type, MF_MT_AUDIO_BLOCK_ALIGNMENT, blockAlign);
+    type->GetBlobSize(MF_MT_USER_DATA, &userDataSize);
 
     std::wcout << prefix
                << L": subtype=" << (SUCCEEDED(subtypeResult) ? L"present" : L"missing")
@@ -64,6 +66,7 @@ void describeMediaType(const wchar_t* prefix, IMFMediaType* type) {
                << L", bits=" << bits
                << L", average-bytes/sec=" << averageBytes
                << L", block-align=" << blockAlign
+               << L", codec-user-data-bytes=" << userDataSize
                << L"\n";
 }
 
@@ -99,7 +102,43 @@ HRESULT makeProductPcmType(IMFMediaType** result) {
     return hr;
 }
 
-HRESULT makeDocumentedPcmType(IMFMediaType** result) {
+HRESULT makeProductMp3OutputType(IMFMediaType** result) {
+    if (result == nullptr) {
+        return E_POINTER;
+    }
+    *result = nullptr;
+
+    HRESULT hr = MFCreateMediaType(result);
+    if (FAILED(hr)) {
+        return hr;
+    }
+
+    MPEGLAYER3WAVEFORMAT waveFormat{};
+    waveFormat.wfx.wFormatTag = WAVE_FORMAT_MPEGLAYER3;
+    waveFormat.wfx.nChannels = 1;
+    waveFormat.wfx.nSamplesPerSec = 48'000;
+    waveFormat.wfx.nAvgBytesPerSec = 128'000 / 8;
+    waveFormat.wfx.nBlockAlign = 1;
+    waveFormat.wfx.wBitsPerSample = 0;
+    waveFormat.wfx.cbSize = MPEGLAYER3_WFX_EXTRA_BYTES;
+    waveFormat.wID = MPEGLAYER3_ID_MPEG;
+    waveFormat.fdwFlags = MPEGLAYER3_FLAG_PADDING_ISO;
+    waveFormat.nBlockSize = 384;
+    waveFormat.nFramesPerBlock = 1;
+    waveFormat.nCodecDelay = 0;
+
+    hr = MFInitMediaTypeFromWaveFormatEx(
+        *result,
+        &waveFormat.wfx,
+        static_cast<UINT32>(sizeof(waveFormat)));
+    if (FAILED(hr)) {
+        (*result)->Release();
+        *result = nullptr;
+    }
+    return hr;
+}
+
+HRESULT makeDocumentedPcmType(IMFMediaType** result, bool includeOptionalAttributes) {
     if (result == nullptr) {
         return E_POINTER;
     }
@@ -123,10 +162,10 @@ HRESULT makeDocumentedPcmType(IMFMediaType** result) {
     if (SUCCEEDED(hr)) {
         hr = (*result)->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, 1);
     }
-    if (SUCCEEDED(hr)) {
+    if (includeOptionalAttributes && SUCCEEDED(hr)) {
         hr = (*result)->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, 2);
     }
-    if (SUCCEEDED(hr)) {
+    if (includeOptionalAttributes && SUCCEEDED(hr)) {
         hr = (*result)->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, 96'000);
     }
 
@@ -151,7 +190,10 @@ bool tryInputType(
 
     hr = transform->SetInputType(0, inputType, 0);
     printResult(L"  SetInputType", hr);
-    return SUCCEEDED(hr);
+    const bool accepted = SUCCEEDED(hr);
+    const HRESULT clearResult = transform->SetInputType(0, nullptr, 0);
+    printResult(L"  ClearInputType", clearResult);
+    return accepted && SUCCEEDED(clearResult);
 }
 
 void inspectInstalledMp3Transform() {
@@ -240,8 +282,24 @@ void inspectInstalledMp3Transform() {
                        << outputIndex << L".\n";
             describeMediaType(L"  Enumerated output", outputType.Get());
 
-            hr = transform->SetOutputType(0, outputType.Get(), 0);
-            printResult(L"SetOutputType(enumerated, unchanged)", hr);
+            ComPtr<IMFMediaType> productOutput;
+            hr = makeProductMp3OutputType(productOutput.GetAddressOf());
+            printResult(L"Build product MP3 output type", hr);
+            if (SUCCEEDED(hr)) {
+                describeMediaType(L"  Product MP3 output", productOutput.Get());
+                hr = transform->SetOutputType(
+                    0, productOutput.Get(), MFT_SET_TYPE_TEST_ONLY);
+                printResult(L"SetOutputType(product, TEST_ONLY)", hr);
+                if (SUCCEEDED(hr)) {
+                    hr = transform->SetOutputType(0, productOutput.Get(), 0);
+                    printResult(L"SetOutputType(product)", hr);
+                }
+            }
+
+            if (FAILED(hr)) {
+                hr = transform->SetOutputType(0, outputType.Get(), 0);
+                printResult(L"SetOutputType(enumerated, unchanged)", hr);
+            }
             if (FAILED(hr)) {
                 continue;
             }
@@ -296,10 +354,23 @@ void inspectInstalledMp3Transform() {
             }
 
             ComPtr<IMFMediaType> documentedPcm;
-            hr = makeDocumentedPcmType(documentedPcm.GetAddressOf());
-            printResult(L"Build explicitly documented PCM type", hr);
+            hr = makeDocumentedPcmType(
+                documentedPcm.GetAddressOf(), false);
+            printResult(L"Build minimal documented PCM type", hr);
             if (SUCCEEDED(hr)) {
-                tryInputType(transform.Get(), L"  Explicit PCM input", documentedPcm.Get());
+                tryInputType(
+                    transform.Get(), L"  Minimal documented PCM input",
+                    documentedPcm.Get());
+            }
+
+            ComPtr<IMFMediaType> documentedPcmWithExtras;
+            hr = makeDocumentedPcmType(
+                documentedPcmWithExtras.GetAddressOf(), true);
+            printResult(L"Build documented PCM type with optional attributes", hr);
+            if (SUCCEEDED(hr)) {
+                tryInputType(
+                    transform.Get(), L"  Extended documented PCM input",
+                    documentedPcmWithExtras.Get());
             }
 
             configured = foundInput;
