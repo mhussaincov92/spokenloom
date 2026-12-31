@@ -144,3 +144,8 @@ These are example values, not an embedded model or server. Start a compatible lo
 ### Generation speed measurements
 
 Conversion completion reports elapsed time, speech/provider and PCM preparation time, encoder time, the duration of playable audio produced, and a generation-speed factor. For example, 2.0 times real time means two seconds of playable speech were generated per second of elapsed time. For remote or local out-of-process engines, the local CPU-core estimate does not include the server process.
+
+
+### Speech-model capability metadata
+
+The discovery layer keeps generic model listing separate from Ollama-specific speech metadata. A model returned by `GET /v1/models` is only a listed model; it is not automatically labelled speech-capable. Ollama's `/api/show` capability and voice fields are parsed independently. Unknown or missing capability metadata stays marked as unknown. The metadata parser has Windows runtime tests; live server querying and the accessible configuration-dialog workflow remain follow-up work.

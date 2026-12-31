@@ -292,3 +292,13 @@ These are references for investigation, not dependencies and not code to copy:
 
 - Measure generated playable-audio duration at the PCM sink and report a generation-speed factor alongside elapsed, provider/PCM, encoder and CPU measurements. Keep external speech-server CPU time distinct from Spokenloom's process CPU.
 - Benchmark local SAPI, compatible local Kokoro and remote compatible endpoints separately using the same text, voice and output settings before making generation-speed claims.
+
+
+## Speech model discovery foundation
+
+- [x] Add a separate parser for the OpenAI-compatible `/v1/models` list. Model IDs are discoverable without claiming that they support speech.
+- [x] Add an Ollama-specific `/api/show` metadata parser for `capabilities` and `voices`; retain an explicit unknown state when capability metadata is missing.
+- [x] Test speech-capable, non-speech and incomplete metadata fixtures on Windows.
+- [ ] Query model lists and selected-model metadata from the configured service, with timeout, cancellation and credential handling.
+- [ ] Add an accessible Check service action and model/voice selection to the configuration dialog.
+- [ ] Show response formats, speed controls and instructions only when the selected provider/model actually supports them.

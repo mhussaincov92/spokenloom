@@ -157,6 +157,8 @@ add_executable(Spokenloom WIN32
     src/app/SpeechCredentialStore.cpp
     src/app/SpeechServiceDialog.cpp
     src/speech/SapiRateAdjustment.cpp
+    src/speech/OpenAiCompatibleDiscovery.cpp
+    src/speech/OpenAiCompatibleDiscovery.cpp
     src/speech/OpenAiCompatibleRequest.cpp
     src/speech/OpenAiCompatibleSpeechProvider.cpp
     src/speech/VoiceCatalog.cpp
@@ -306,6 +308,7 @@ target_link_libraries(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
     mfuuid
     ole32
     sapi
+    windowsapp
     ws2_32
     opus
 )

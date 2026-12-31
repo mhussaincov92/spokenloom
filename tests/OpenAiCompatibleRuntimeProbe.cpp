@@ -20,6 +20,9 @@
 #include "speech/OpenAiCompatibleSpeechProvider.h"
 
 #include "speech/OpenAiCompatibleRequest.h"
+#include "speech/OpenAiCompatibleDiscovery.h"
+#include <winrt/Windows.Data.Json.h>
+#include <winrt/base.h>
 #include "audio/Sapi5ToMp3.h"
 #include "audio/Sapi5ToOpus.h"
 
@@ -529,7 +532,81 @@ bool check(bool passed, const char* message) {
 int main() {
     using namespace spokenloom::speech;
 
+    try {
+        winrt::init_apartment(winrt::apartment_type::multi_threaded);
+    } catch (const winrt::hresult_error& exception) {
+        std::cerr << "FAIL: Could not initialise WinRT for metadata tests: "
+                  << exception.message().c_str() << "\\n";
+        return 1;
+    }
+
     bool passed = true;
+
+    std::vector<std::wstring> discoveredModels;
+    std::wstring discoveryError;
+    constexpr std::string_view modelListJson =
+        R"json({"object":"list","data":[{"id":"phonon","object":"model"},{"id":"gemma4:e2b","object":"model"},{"id":"phonon","object":"model"}]})json";
+    passed = check(
+        parseOpenAiCompatibleModelList(
+            modelListJson, discoveredModels, discoveryError) &&
+            discoveredModels.size() == 2U &&
+            discoveredModels[0] == L"phonon" &&
+            discoveredModels[1] == L"gemma4:e2b",
+        "The generic model-list parser extracts model IDs and removes duplicates.") && passed;
+
+    passed = check(
+        !parseOpenAiCompatibleModelList(
+            R"json({"object":"list","data":[{"object":"model"}]})json",
+            discoveredModels,
+            discoveryError) &&
+            !discoveryError.empty(),
+        "Malformed model entries are rejected instead of creating false model choices.") && passed;
+
+    OllamaSpeechCapabilities ollamaCapabilities;
+    constexpr std::string_view speechModelJson =
+        R"json({"capabilities":["completion","tools","speech"],"voices":["Zoey","Freya","default"]})json";
+    passed = check(
+        parseOllamaSpeechCapabilities(
+            speechModelJson, ollamaCapabilities, discoveryError) &&
+            ollamaCapabilities.metadataAvailable &&
+            ollamaCapabilities.speechSupportKnown &&
+            ollamaCapabilities.speechCapable &&
+            ollamaCapabilities.supportsWav &&
+            ollamaCapabilities.supportsPcm &&
+            !ollamaCapabilities.supportsAdjustableSpeed &&
+            ollamaCapabilities.fixedSpeed == 1.0 &&
+            ollamaCapabilities.voices.size() == 3U,
+        "Ollama speech metadata identifies speech capability, voices, formats and fixed speed.") && passed;
+
+    constexpr std::string_view chatModelJson =
+        R"json({"capabilities":["completion","tools"]})json";
+    passed = check(
+        parseOllamaSpeechCapabilities(
+            chatModelJson, ollamaCapabilities, discoveryError) &&
+            ollamaCapabilities.speechSupportKnown &&
+            !ollamaCapabilities.speechCapable &&
+            !ollamaCapabilities.supportsWav &&
+            ollamaCapabilities.voices.empty(),
+        "A non-speech Ollama model is not mistaken for a speech model.") && passed;
+
+    constexpr std::string_view unknownMetadataJson =
+        R"json({"modelfile":"FROM example"})json";
+    passed = check(
+        parseOllamaSpeechCapabilities(
+            unknownMetadataJson, ollamaCapabilities, discoveryError) &&
+            ollamaCapabilities.metadataAvailable &&
+            !ollamaCapabilities.speechSupportKnown &&
+            !ollamaCapabilities.speechCapable,
+        "Missing capability metadata remains unknown, not falsely unsupported or supported.") && passed;
+
+    passed = check(
+        !parseOllamaSpeechCapabilities(
+            R"json({"capabilities":"speech"})json",
+            ollamaCapabilities,
+            discoveryError) &&
+            !discoveryError.empty(),
+        "Invalid capability metadata is rejected with a useful error.") && passed;
+
     OpenAiCompatibleSpeechSettings settings;
     settings.baseUrl = L"https://api.openai.com/v1";
     settings.model = L"model-that-does-not-need-to-be-in-a-built-in-list";
@@ -613,6 +690,7 @@ Café.)input";
 
     if (!passed) return 1;
     std::cout << "PASS: OpenAI-compatible speech runtime tests succeeded.\n";
+    winrt::uninit_apartment();
     return 0;
 }
 
