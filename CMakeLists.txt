@@ -29,6 +29,30 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(opus)
 
+# Small, statically linked ZIP/XML readers for DOCX and EPUB source imports.
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+set(BUILD_FUZZERS OFF CACHE BOOL "" FORCE)
+set(BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(INSTALL_PROJECT OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    miniz
+    GIT_REPOSITORY https://github.com/richgel999/miniz.git
+    GIT_TAG 3.1.2
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(miniz)
+
+set(PUGIXML_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+set(PUGIXML_INSTALL OFF CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    pugixml
+    GIT_REPOSITORY https://github.com/zeux/pugixml.git
+    GIT_TAG v1.16
+    GIT_SHALLOW TRUE
+)
+FetchContent_MakeAvailable(pugixml)
+
 add_executable(Spokenloom WIN32
     src/main.cpp
     src/app/OptionsDialog.cpp
@@ -38,6 +62,7 @@ add_executable(Spokenloom WIN32
     src/audio/OggOpusEncoder.cpp
     src/audio/Sapi5ToMp3.cpp
     src/audio/Sapi5ToOpus.cpp
+    src/documents/DocumentReader.cpp
     resources/Spokenloom.rc
 )
 
@@ -66,6 +91,10 @@ target_link_libraries(Spokenloom PRIVATE
     mfreadwrite
     mfuuid
     opus
+    miniz
+    pugixml::pugixml
+    ntquery
+    shell32
 )
 
 if(MSVC)
@@ -100,6 +129,33 @@ target_compile_definitions(SpokenloomOpusRuntimeProbe PRIVATE
 target_link_libraries(SpokenloomOpusRuntimeProbe PRIVATE opus)
 if(MSVC)
     target_compile_options(SpokenloomOpusRuntimeProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
+# Exercise the same local document importers used by the application.
+add_executable(SpokenloomDocumentReaderRuntimeProbe
+    tests/DocumentReaderRuntimeProbe.cpp
+    src/documents/DocumentReader.cpp
+)
+target_include_directories(SpokenloomDocumentReaderRuntimeProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomDocumentReaderRuntimeProbe PRIVATE cxx_std_20)
+target_compile_definitions(SpokenloomDocumentReaderRuntimeProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+target_link_libraries(SpokenloomDocumentReaderRuntimeProbe PRIVATE
+    miniz
+    pugixml::pugixml
+    ntquery
+    ole32
+)
+if(MSVC)
+    target_compile_options(SpokenloomDocumentReaderRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
     )
 endif()
