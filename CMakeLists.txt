@@ -199,6 +199,9 @@ target_link_libraries(Spokenloom PRIVATE
     pugixml::pugixml
     shell32
     advapi32
+    oleacc
+    uiautomationcore
+    uuid
 )
 
 if(MSVC)
@@ -301,6 +304,7 @@ target_link_libraries(SpokenloomAccessibilityRuntimeProbe PRIVATE
     ole32
     oleacc
     uiautomationcore
+    uuid
     comctl32
 )
 if(MSVC)

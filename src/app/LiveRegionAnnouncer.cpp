@@ -54,7 +54,7 @@ void LiveRegionAnnouncer::announce() const noexcept {
         NotifyWinEvent(
             EVENT_OBJECT_LIVEREGIONCHANGED,
             statusControl_,
-            OBJID_CLIENT,
+            static_cast<DWORD>(OBJID_CLIENT),
             CHILDID_SELF);
     } else {
         // Retain a useful MSAA fallback if the live-region property could
@@ -62,7 +62,7 @@ void LiveRegionAnnouncer::announce() const noexcept {
         NotifyWinEvent(
             EVENT_OBJECT_NAMECHANGE,
             statusControl_,
-            OBJID_CLIENT,
+            static_cast<DWORD>(OBJID_CLIENT),
             CHILDID_SELF);
     }
 }
@@ -75,7 +75,7 @@ void LiveRegionAnnouncer::detach() noexcept {
             };
             properties_->ClearHwndProps(
                 statusControl_,
-                OBJID_CLIENT,
+                static_cast<DWORD>(OBJID_CLIENT),
                 CHILDID_SELF,
                 const_cast<MSAAPROPID*>(propertiesToClear),
                 ARRAYSIZE(propertiesToClear));
