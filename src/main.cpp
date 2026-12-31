@@ -734,6 +734,12 @@ int WINAPI wWinMain(
     ShowWindow(window, showCommand);
     UpdateWindow(window);
 
+    // Give NVDA and keyboard users a useful, predictable starting point.
+    // The main screen's tab order continues from this voice selector.
+    if (g_voiceCombo != nullptr && IsWindowVisible(window)) {
+        SetFocus(g_voiceCombo);
+    }
+
     ACCEL acceleratorEntries[] = {
         { static_cast<BYTE>(FVIRTKEY | FCONTROL), VK_OEM_COMMA, IDM_FILE_OPTIONS }
     };
@@ -743,11 +749,21 @@ int WINAPI wWinMain(
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        if (accelerators == nullptr ||
-            !TranslateAcceleratorW(window, accelerators, &message)) {
-            TranslateMessage(&message);
-            DispatchMessageW(&message);
+        // The main window is a normal Win32 window rather than a dialog
+        // resource. Route its keyboard messages through the dialog manager
+        // so WS_TABSTOP controls support Tab, Shift+Tab and dialog-style
+        // keyboard navigation for screen-reader and keyboard users.
+        if (accelerators != nullptr &&
+            TranslateAcceleratorW(window, accelerators, &message)) {
+            continue;
         }
+
+        if (IsDialogMessageW(window, &message)) {
+            continue;
+        }
+
+        TranslateMessage(&message);
+        DispatchMessageW(&message);
     }
 
     if (accelerators != nullptr) {
