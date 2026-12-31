@@ -1,0 +1,24 @@
+#pragma once
+
+#include <cstddef>
+#include <filesystem>
+#include <functional>
+#include <stop_token>
+#include <string>
+#include <string_view>
+
+#include "EncoderSettings.h"
+#include "../speech/VoiceInfo.h"
+
+namespace spokenloom::audio {
+
+[[nodiscard]] bool createSapi5Opus(
+    const speech::SpeechVoiceInfo& voice,
+    std::wstring_view text,
+    const std::filesystem::path& destination,
+    const EncoderSettings& settings,
+    std::stop_token stopToken,
+    std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
+    std::string& error);
+
+} // namespace spokenloom::audio
