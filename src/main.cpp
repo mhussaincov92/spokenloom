@@ -4,6 +4,8 @@
 #include <winrt/base.h>
 
 #include <algorithm>
+#include <chrono>
+#include <exception>
 #include <filesystem>
 #include <limits>
 #include <memory>
@@ -16,6 +18,7 @@
 #include "app/OptionsDialog.h"
 #include "app/resource.h"
 #include "audio/EncoderSettings.h"
+#include "audio/ConversionMetrics.h"
 #include "audio/Sapi5ToMp3.h"
 #include "audio/Sapi5ToOpus.h"
 #include "documents/DocumentReader.h"
@@ -64,6 +67,7 @@ struct ConversionCompletion {
     bool batch{false};
     std::size_t succeeded{0};
     std::size_t failed{0};
+    std::wstring performanceSummary;
 };
 
 struct BatchItemStarted {
@@ -197,6 +201,102 @@ std::wstring suggestedAudioBaseName(const std::filesystem::path& sourcePath) {
     }
     const std::wstring stem = sourcePath.stem().wstring();
     return stem.empty() ? L"Spokenloom audiobook" : stem;
+}
+
+struct ProcessCpuSnapshot {
+    ULONGLONG kernelTicks{0};
+    ULONGLONG userTicks{0};
+    bool valid{false};
+};
+
+ULONGLONG fileTimeTicks(const FILETIME& value) noexcept {
+    ULARGE_INTEGER combined{};
+    combined.LowPart = value.dwLowDateTime;
+    combined.HighPart = value.dwHighDateTime;
+    return combined.QuadPart;
+}
+
+ProcessCpuSnapshot captureProcessCpu() noexcept {
+    FILETIME creation{};
+    FILETIME exit{};
+    FILETIME kernel{};
+    FILETIME user{};
+    if (!GetProcessTimes(
+            GetCurrentProcess(),
+            &creation,
+            &exit,
+            &kernel,
+            &user)) {
+        return {};
+    }
+
+    return ProcessCpuSnapshot{
+        fileTimeTicks(kernel),
+        fileTimeTicks(user),
+        true
+    };
+}
+
+std::wstring formatTenthsOfSeconds(std::chrono::nanoseconds value) {
+    const auto safeNanoseconds = (std::max)(
+        std::int64_t{0},
+        value.count());
+    const std::int64_t tenths =
+        (safeNanoseconds + 50'000'000LL) / 100'000'000LL;
+    return std::to_wstring(tenths / 10) + L"." +
+        std::to_wstring(tenths % 10);
+}
+
+std::wstring makePerformanceSummary(
+    const spokenloom::audio::ConversionMetrics& metrics,
+    std::chrono::steady_clock::duration elapsed,
+    const ProcessCpuSnapshot& cpuStarted,
+    const ProcessCpuSnapshot& cpuFinished) {
+
+    const auto elapsedNanoseconds =
+        std::chrono::duration_cast<std::chrono::nanoseconds>(elapsed);
+
+    std::wstring summary =
+        L"\n\nPerformance measurements:\n"
+        L"Speech generation and PCM preparation: " +
+        formatTenthsOfSeconds(metrics.speechAndPcmPreparation) + L" seconds\n"
+        L"Encoder writes: " +
+        formatTenthsOfSeconds(metrics.encoderWrite) + L" seconds\n"
+        L"Encoder finalisation: " +
+        formatTenthsOfSeconds(metrics.encoderFinalisation) + L" seconds\n"
+        L"Total elapsed: " +
+        formatTenthsOfSeconds(elapsedNanoseconds) + L" seconds.";
+
+    if (cpuStarted.valid && cpuFinished.valid && elapsedNanoseconds.count() > 0) {
+        const ULONGLONG kernelDelta =
+            cpuFinished.kernelTicks >= cpuStarted.kernelTicks
+                ? cpuFinished.kernelTicks - cpuStarted.kernelTicks
+                : 0;
+        const ULONGLONG userDelta =
+            cpuFinished.userTicks >= cpuStarted.userTicks
+                ? cpuFinished.userTicks - cpuStarted.userTicks
+                : 0;
+        const long double cpuSeconds =
+            static_cast<long double>(kernelDelta + userDelta) / 10'000'000.0L;
+        const long double wallSeconds =
+            static_cast<long double>(elapsedNanoseconds.count()) / 1'000'000'000.0L;
+        const long double coreEquivalent = cpuSeconds / wallSeconds;
+        const auto coreTenths = static_cast<std::uint64_t>(
+            (std::max)(0.0L, coreEquivalent * 10.0L + 0.5L));
+        const DWORD logicalProcessorCount =
+            GetActiveProcessorCount(ALL_PROCESSOR_GROUPS);
+
+        summary += L"\nAverage Spokenloom process CPU: about " +
+            std::to_wstring(coreTenths / 10U) + L"." +
+            std::to_wstring(coreTenths % 10U) + L" logical cores";
+        if (logicalProcessorCount > 0) {
+            summary += L" out of " +
+                std::to_wstring(logicalProcessorCount);
+        }
+        summary += L". A separate out-of-process speech engine is not included.";
+    }
+
+    return summary;
 }
 
 std::wstring channelName(spokenloom::audio::ChannelLayout channels) {
@@ -791,6 +891,9 @@ void beginAudioConversion(HWND window) {
 
             auto completion = std::make_unique<ConversionCompletion>();
             completion->destination = destination;
+            spokenloom::audio::ConversionMetrics metrics{};
+            const auto conversionStarted = std::chrono::steady_clock::now();
+            const ProcessCpuSnapshot processCpuStarted = captureProcessCpu();
 
             std::string error;
             auto progress = [window](std::size_t completedCharacters,
@@ -819,7 +922,8 @@ void beginAudioConversion(HWND window) {
                     settings,
                     stopToken,
                     progress,
-                    error);
+                    error,
+                    &metrics);
             } else {
                 completion->success = spokenloom::audio::createSapi5Mp3(
                     selectedVoice,
@@ -828,8 +932,15 @@ void beginAudioConversion(HWND window) {
                     settings,
                     stopToken,
                     progress,
-                    error);
+                    error,
+                    &metrics);
             }
+
+            completion->performanceSummary = makePerformanceSummary(
+                metrics,
+                std::chrono::steady_clock::now() - conversionStarted,
+                processCpuStarted,
+                captureProcessCpu());
 
             completion->cancelled = !completion->success &&
                 stopToken.stop_requested();
@@ -841,13 +952,16 @@ void beginAudioConversion(HWND window) {
                         spokenloom::audio::OutputContainer::OggOpus
                         ? std::wstring(L"Ogg Opus file")
                         : std::wstring(L"MP3 file")) +
-                    L" has been saved to:\n" + destination;
+                    L" has been saved to:\n" + destination +
+                    completion->performanceSummary;
             } else if (completion->cancelled) {
                 completion->message =
-                    L"Conversion cancelled. The incomplete output file was removed.";
+                    L"Conversion cancelled. The incomplete output file was removed." +
+                    completion->performanceSummary;
             } else {
                 completion->message =
-                    L"Audio conversion failed: " + utf8ToWide(error);
+                    L"Audio conversion failed: " + utf8ToWide(error) +
+                    completion->performanceSummary;
             }
 
             auto* result = completion.release();
@@ -944,6 +1058,9 @@ void beginBatchConversion(HWND window) {
 
             auto completion = std::make_unique<ConversionCompletion>();
             completion->batch = true;
+            spokenloom::audio::ConversionMetrics totalMetrics{};
+            const auto batchStarted = std::chrono::steady_clock::now();
+            const ProcessCpuSnapshot processCpuStarted = captureProcessCpu();
 
             std::wstring failureDetails;
             constexpr std::size_t maximumReportedFailures = 12;
@@ -1037,6 +1154,7 @@ void beginBatchConversion(HWND window) {
 
                         std::string conversionError;
                         bool converted = false;
+                        spokenloom::audio::ConversionMetrics fileMetrics{};
                         try {
                             if (settings.outputContainer ==
                                 spokenloom::audio::OutputContainer::OggOpus) {
@@ -1047,7 +1165,8 @@ void beginBatchConversion(HWND window) {
                                     settings,
                                     stopToken,
                                     progress,
-                                    conversionError);
+                                    conversionError,
+                                    &fileMetrics);
                             } else {
                                 converted = spokenloom::audio::createSapi5Mp3(
                                     selectedVoice,
@@ -1056,7 +1175,8 @@ void beginBatchConversion(HWND window) {
                                     settings,
                                     stopToken,
                                     progress,
-                                    conversionError);
+                                    conversionError,
+                                    &fileMetrics);
                             }
                         } catch (const std::exception& exception) {
                             conversionError = std::string(
@@ -1066,6 +1186,12 @@ void beginBatchConversion(HWND window) {
                             conversionError =
                                 "Speech conversion raised an unknown exception.";
                         }
+
+                        totalMetrics.speechAndPcmPreparation +=
+                            fileMetrics.speechAndPcmPreparation;
+                        totalMetrics.encoderWrite += fileMetrics.encoderWrite;
+                        totalMetrics.encoderFinalisation +=
+                            fileMetrics.encoderFinalisation;
 
                         if (converted) {
                             ++completion->succeeded;
@@ -1096,6 +1222,11 @@ void beginBatchConversion(HWND window) {
             completion->cancelled =
                 completion->cancelled || stopToken.stop_requested();
             completion->success = true;
+            completion->performanceSummary = makePerformanceSummary(
+                totalMetrics,
+                std::chrono::steady_clock::now() - batchStarted,
+                processCpuStarted,
+                captureProcessCpu());
 
             std::wstring summary =
                 L"Batch conversion finished.\n\nSucceeded: " +
@@ -1121,6 +1252,7 @@ void beginBatchConversion(HWND window) {
                 }
             }
 
+            summary += completion->performanceSummary;
             completion->message = std::move(summary);
 
             auto* result = completion.release();

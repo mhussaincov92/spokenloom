@@ -58,7 +58,7 @@ The main screen has been moved into a native Win32 dialog template, rather than 
 - Profile installed SAPI engines on representative short, medium, and book-length text before changing chunk sizes or adding concurrency.
 - Reduce avoidable per-chunk setup and PCM copies, while keeping bounded memory, cancellation responsiveness, and accurate progress.
 - Consider a bounded producer/consumer pipeline only if measurements show encoding or I/O is stalling synthesis. Preserve output ordering and never buffer an entire audiobook in memory.
-- Report measured throughput (audio duration versus elapsed conversion time) and process CPU use in diagnostic tests; do not promise all-core utilisation as a goal.
+- Report measured throughput (audio duration versus elapsed conversion time), speech/PCM preparation time, encoder-write/finalisation time, and process CPU use; do not promise all-core utilisation as a goal.
 
 ## Milestone 0 — Foundation and architecture
 

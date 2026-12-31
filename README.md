@@ -101,3 +101,8 @@ The PDF importer extracts selectable text. It does not yet perform OCR on scanne
 Set **File > Options > Default output folder** to save every conversion automatically. This path is stored in the current user's Windows registry, not in a separate configuration file. With the field blank, a single conversion uses Save As; a batch saves each result beside its source document.
 
 Use **File > Convert multiple books...** to select several supported books. Spokenloom converts them sequentially, one at a time, using the selected SAPI voice and current output settings. A failed import or conversion is reported for that item and does not prevent later items from being attempted. Cancel stops the current item and leaves already completed output files intact.
+
+
+## Conversion performance measurements
+
+After a conversion, Spokenloom reports elapsed time, approximate SAPI generation/PCM preparation time, encoder-write time, and encoder finalisation time. It also estimates how many logical cores the Spokenloom process used on average. This is diagnostic information, not a speed promise: an external out-of-process speech engine is not included in the process CPU figure, and the SAPI/PCM category also includes stream-reading and memory-copy overhead.

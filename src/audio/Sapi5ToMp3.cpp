@@ -89,7 +89,7 @@ bool createSapi5Mp3(
     const auto generationStarted = std::chrono::steady_clock::now();
     const bool generated = provider.generate(text, request, sink, stopToken, error);
     const auto providerElapsed =
-        std::chrono::steady_clock::steady_clock::now() - generationStarted;
+        std::chrono::steady_clock::now() - generationStarted;
     if (metrics != nullptr) {
         metrics->encoderWrite = sink.encoderWriteDuration();
         metrics->speechAndPcmPreparation =
