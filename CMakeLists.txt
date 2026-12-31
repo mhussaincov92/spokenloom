@@ -154,6 +154,7 @@ add_executable(Spokenloom WIN32
     src/app/UserPreferences.cpp
     src/app/ThirdPartyNoticesDialog.cpp
     src/app/LiveRegionAnnouncer.cpp
+    src/speech/OpenAiCompatibleRequest.cpp
     src/speech/VoiceCatalog.cpp
     src/speech/Sapi5SpeechProvider.cpp
     src/audio/Mp3Encoder.cpp
@@ -202,6 +203,7 @@ target_link_libraries(Spokenloom PRIVATE
     oleacc
     uiautomationcore
     uuid
+    winhttp
 )
 
 if(MSVC)
@@ -267,6 +269,28 @@ endif()
 
 if(MSVC)
     target_compile_options(SpokenloomDocumentReaderRuntimeProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
+# Verify the OpenAI-compatible request contract without requiring a live provider.
+add_executable(SpokenloomOpenAiCompatibleRuntimeProbe
+    tests/OpenAiCompatibleRuntimeProbe.cpp
+    src/speech/OpenAiCompatibleRequest.cpp
+)
+target_include_directories(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE cxx_std_20)
+target_compile_definitions(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+target_link_libraries(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE winhttp)
+if(MSVC)
+    target_compile_options(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
     )
 endif()

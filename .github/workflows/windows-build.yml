@@ -43,6 +43,9 @@ jobs:
       - name: Run accessibility live-region tests
         run: .\build\Release\SpokenloomAccessibilityRuntimeProbe.exe
 
+      - name: Run OpenAI-compatible request tests
+        run: .\build\Release\SpokenloomOpenAiCompatibleRuntimeProbe.exe
+
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:

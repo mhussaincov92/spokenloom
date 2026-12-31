@@ -272,3 +272,14 @@ These are references for investigation, not dependencies and not code to copy:
 - Pass the value through both MP3 and Opus conversion pipelines and apply it with `ISpVoice::SetRate` before synthesis.
 - The effective speech rate is voice/engine dependent; do not promise a particular words-per-minute multiplier.
 - Keep the provider-neutral API speed control separate. OpenAI-compatible services use a speed multiplier only when their selected speech model declares support for it.
+
+
+## OpenAI-compatible speech provider
+
+- Add a configurable OpenAI-compatible `POST /audio/speech` provider with user-supplied base URL, model and voice; do not hard-code a model list.
+- Use HTTPS for remote services and permit plain HTTP only for loopback local servers.
+- Store API keys in Windows Credential Manager, scoped to the configured endpoint, never in the ordinary preferences registry.
+- Request WAV output so Spokenloom can resample to the selected MP3/Opus PCM format with the Windows Media Foundation audio converter.
+- Treat the speed field as optional and capability-dependent. Do not send it unless enabled for that service.
+- Keep local servers such as Kokoro-compatible endpoints usable without cloud credentials.
+- Test request encoding, URL security, chunk splitting, cancellation, HTTP failures, WAV decoding/resampling, and the complete MP3/Opus paths against a local fake server.

@@ -123,3 +123,8 @@ Spokenloom pins the PDFium Windows x64 package by release URL and SHA-256 digest
 ## Speaking rate
 
 The SAPI 5 speaking-rate slider is available in File > Options. Its documented range is -10 (slowest) through 0 (normal) to +10 (fastest). Speech engines vary in how much audible change each step produces. The value is remembered in the current Windows user profile and is applied to both MP3 and Ogg Opus synthesis.
+
+
+## OpenAI-compatible speech integration (in development)
+
+Spokenloom is adding a model-neutral speech endpoint contract. It accepts a configurable HTTPS base URL, model and voice rather than a built-in model catalogue. Plain HTTP is permitted only for a loopback local service. Requests use WAV output for local format conversion; optional speed is sent only when explicitly enabled because compatible servers do not all support it. API credentials will be stored in Windows Credential Manager, not in the preferences registry. No remote request is made unless the user explicitly enables and selects this provider.
