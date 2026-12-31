@@ -153,6 +153,7 @@ add_executable(Spokenloom WIN32
     src/app/OptionsDialog.cpp
     src/app/UserPreferences.cpp
     src/app/ThirdPartyNoticesDialog.cpp
+    src/app/LiveRegionAnnouncer.cpp
     src/speech/VoiceCatalog.cpp
     src/speech/Sapi5SpeechProvider.cpp
     src/audio/Mp3Encoder.cpp
@@ -186,6 +187,7 @@ target_link_libraries(Spokenloom PRIVATE
     user32
     comdlg32
     ole32
+    oleacc
     sapi
     windowsapp
     mf
@@ -276,6 +278,32 @@ target_include_directories(SpokenloomSapiRateRuntimeProbe PRIVATE
 target_compile_features(SpokenloomSapiRateRuntimeProbe PRIVATE cxx_std_20)
 if(MSVC)
     target_compile_options(SpokenloomSapiRateRuntimeProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
+# Verify that status updates expose a polite live region and raise WinEvents.
+add_executable(SpokenloomAccessibilityRuntimeProbe
+    tests/AccessibilityRuntimeProbe.cpp
+    src/app/LiveRegionAnnouncer.cpp
+)
+target_include_directories(SpokenloomAccessibilityRuntimeProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomAccessibilityRuntimeProbe PRIVATE cxx_std_20)
+target_compile_definitions(SpokenloomAccessibilityRuntimeProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+target_link_libraries(SpokenloomAccessibilityRuntimeProbe PRIVATE
+    ole32
+    oleacc
+    uiautomationcore
+)
+if(MSVC)
+    target_compile_options(SpokenloomAccessibilityRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
     )
 endif()

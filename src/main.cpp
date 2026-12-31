@@ -19,6 +19,7 @@
 #include "app/OptionsDialog.h"
 #include "app/UserPreferences.h"
 #include "app/ThirdPartyNoticesDialog.h"
+#include "app/LiveRegionAnnouncer.h"
 #include "app/resource.h"
 #include "audio/EncoderSettings.h"
 #include "audio/ConversionMetrics.h"
@@ -50,6 +51,7 @@ HWND g_statusText = nullptr;
 HWND g_progressLabel = nullptr;
 HWND g_progressBar = nullptr;
 int g_lastAnnouncedProgress = -10;
+spokenloom::app::LiveRegionAnnouncer g_statusAnnouncer;
 int g_sapiRateAdjustment = spokenloom::speech::kDefaultSapiRateAdjustment;
 
 spokenloom::audio::EncoderSettings g_settings{};
@@ -329,11 +331,7 @@ void setStatus(const std::wstring& message) {
 
     // The status control is a standard static text control. Notify
     // accessibility clients that its accessible name/text has changed.
-    NotifyWinEvent(
-        EVENT_OBJECT_NAMECHANGE,
-        g_statusText,
-        OBJID_CLIENT,
-        CHILDID_SELF);
+    g_statusAnnouncer.announce();
 }
 
 void updateVoiceStatus(
@@ -1289,6 +1287,10 @@ INT_PTR CALLBACK mainContentDialogProcedure(
         g_statusText = GetDlgItem(dialog, IDC_STATUS_TEXT);
         g_progressLabel = GetDlgItem(dialog, IDC_PROGRESS_LABEL);
         g_progressBar = GetDlgItem(dialog, IDC_CONVERSION_PROGRESS);
+
+        // Expose the changing status as a polite UI Automation live region
+        // so NVDA announces useful updates instead of only beeping.
+        g_statusAnnouncer.attach(g_statusText);
 
         if (g_voiceLabel == nullptr || g_voiceCombo == nullptr ||
             g_textLabel == nullptr || g_textEdit == nullptr ||

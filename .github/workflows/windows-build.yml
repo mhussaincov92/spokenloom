@@ -40,6 +40,9 @@ jobs:
       - name: Run SAPI speaking-rate tests
         run: .\build\Release\SpokenloomSapiRateRuntimeProbe.exe
 
+      - name: Run accessibility live-region tests
+        run: .\build\Release\SpokenloomAccessibilityRuntimeProbe.exe
+
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
