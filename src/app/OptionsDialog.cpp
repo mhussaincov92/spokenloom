@@ -1,0 +1,127 @@
+#include "OptionsDialog.h"
+
+#include <string>
+
+#include "resource.h"
+
+namespace spokenloom::app {
+namespace {
+
+INT_PTR CALLBACK optionsDialogProcedure(
+    HWND dialog,
+    UINT message,
+    WPARAM wParam,
+    LPARAM lParam) {
+
+    auto* settings = reinterpret_cast<audio::EncoderSettings*>(
+        GetWindowLongPtrW(dialog, DWLP_USER));
+
+    switch (message) {
+    case WM_INITDIALOG: {
+        settings = reinterpret_cast<audio::EncoderSettings*>(lParam);
+        SetWindowLongPtrW(
+            dialog,
+            DWLP_USER,
+            reinterpret_cast<LONG_PTR>(settings));
+
+        const HWND channels = GetDlgItem(dialog, IDC_OUTPUT_CHANNELS);
+        SendMessageW(channels, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Mono"));
+        SendMessageW(channels, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Stereo"));
+        SendMessageW(
+            channels,
+            CB_SETCURSEL,
+            settings->outputChannels == audio::ChannelLayout::Stereo ? 1 : 0,
+            0);
+
+        SetDlgItemInt(
+            dialog,
+            IDC_OUTPUT_SAMPLE_RATE,
+            settings->outputSampleRateHz,
+            FALSE);
+
+        return TRUE;
+    }
+
+    case WM_COMMAND:
+        switch (LOWORD(wParam)) {
+        case IDOK: {
+            if (settings == nullptr) {
+                EndDialog(dialog, IDCANCEL);
+                return TRUE;
+            }
+
+            BOOL translated = FALSE;
+            const UINT sampleRate = GetDlgItemInt(
+                dialog,
+                IDC_OUTPUT_SAMPLE_RATE,
+                &translated,
+                FALSE);
+
+            if (!translated || sampleRate == 0) {
+                MessageBoxW(
+                    dialog,
+                    L"Enter a positive sample rate in hertz.",
+                    L"Invalid sample rate",
+                    MB_OK | MB_ICONWARNING);
+                SetFocus(GetDlgItem(dialog, IDC_OUTPUT_SAMPLE_RATE));
+                return TRUE;
+            }
+
+            const LRESULT selectedChannel = SendDlgItemMessageW(
+                dialog,
+                IDC_OUTPUT_CHANNELS,
+                CB_GETCURSEL,
+                0,
+                0);
+
+            if (selectedChannel == CB_ERR) {
+                MessageBoxW(
+                    dialog,
+                    L"Choose Mono or Stereo.",
+                    L"Output channels",
+                    MB_OK | MB_ICONWARNING);
+                SetFocus(GetDlgItem(dialog, IDC_OUTPUT_CHANNELS));
+                return TRUE;
+            }
+
+            settings->outputChannels = selectedChannel == 1
+                ? audio::ChannelLayout::Stereo
+                : audio::ChannelLayout::Mono;
+            settings->outputSampleRateHz = sampleRate;
+
+            EndDialog(dialog, IDOK);
+            return TRUE;
+        }
+
+        case IDCANCEL:
+            EndDialog(dialog, IDCANCEL);
+            return TRUE;
+
+        default:
+            break;
+        }
+        break;
+
+    default:
+        break;
+    }
+
+    return FALSE;
+}
+
+} // namespace
+
+INT_PTR showOptionsDialog(
+    HINSTANCE instance,
+    HWND owner,
+    audio::EncoderSettings& settings) {
+
+    return DialogBoxParamW(
+        instance,
+        MAKEINTRESOURCEW(IDD_OPTIONS),
+        owner,
+        optionsDialogProcedure,
+        reinterpret_cast<LPARAM>(&settings));
+}
+
+} // namespace spokenloom::app
