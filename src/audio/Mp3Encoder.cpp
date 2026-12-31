@@ -2,7 +2,9 @@
 
 #include <windows.h>
 #include <mfapi.h>
+#include <mfobjects.h>
 #include <mferror.h>
+#include <ks.h>
 #include <ksmedia.h>
 
 #include <algorithm>
