@@ -8,7 +8,7 @@ The main window hosts its controls in a native Win32 dialog template. The applic
 
 Use standard Windows controls only: menus, static labels, combo boxes, multiline edit controls, and push buttons. Avoid custom-painted controls for any task-critical interaction.
 
-The Options setting **Show the editable text area on the main window** controls whether the text editor appears. When it is off, users load source text through **File > Open text...**. The hidden editor continues to hold the loaded text for conversion; it is not part of the keyboard focus order while hidden.
+The Options setting **Show the editable text area on the main window** controls whether the text editor appears. When it is off, users load source text through **File > Open book...**. The hidden editor continues to hold the loaded text for conversion; it is not part of the keyboard focus order while hidden.
 
 ## Manual NVDA regression procedure
 

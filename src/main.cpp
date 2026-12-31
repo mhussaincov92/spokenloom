@@ -820,8 +820,8 @@ void beginAudioConversion(HWND window) {
         MessageBoxW(
             window,
             g_showTextEditor
-                ? L"Enter text or use File > Open text first."
-                : L"Use File > Open text to load a text file first.",
+                ? L"Enter text or use File > Open book first."
+                : L"Use File > Open book to load a text file first.",
             L"Create MP3",
             MB_OK | MB_ICONWARNING);
         SetFocus(g_showTextEditor ? g_textEdit : g_voiceCombo);
@@ -1442,7 +1442,7 @@ LRESULT CALLBACK mainWindowProcedure(
                         : g_defaultOutputDirectory) +
                     L". Text editor " +
                     (g_showTextEditor ? L"shown." :
-                        L"hidden; use File > Open text to load a book."));
+                        L"hidden; use File > Open book to load a book."));
             }
             return 0;
 
