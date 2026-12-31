@@ -16,6 +16,8 @@ add_executable(Spokenloom WIN32
     src/main.cpp
     src/app/OptionsDialog.cpp
     src/speech/VoiceCatalog.cpp
+    src/speech/Sapi5SpeechProvider.cpp
+    src/audio/Mp3Encoder.cpp
     resources/Spokenloom.rc
 )
 
@@ -38,6 +40,9 @@ target_link_libraries(Spokenloom PRIVATE
     ole32
     sapi
     windowsapp
+    mfplat
+    mfreadwrite
+    mfuuid
 )
 
 if(MSVC)
