@@ -1,5 +1,6 @@
 #include <windows.h>
 #include <commdlg.h>
+#include <commctrl.h>
 #include <winrt/base.h>
 
 #include <algorithm>
@@ -25,6 +26,7 @@ namespace {
 constexpr wchar_t kWindowClassName[] = L"SpokenloomMainWindow";
 constexpr wchar_t kWindowTitle[] = L"Spokenloom - Audiobook Creator";
 constexpr UINT kConversionFinishedMessage = WM_APP + 1;
+constexpr UINT kConversionProgressMessage = WM_APP + 2;
 
 HINSTANCE g_instance = nullptr;
 HWND g_mainDialog = nullptr;
@@ -36,6 +38,9 @@ HWND g_textModeHelp = nullptr;
 HWND g_createButton = nullptr;
 HWND g_cancelButton = nullptr;
 HWND g_statusText = nullptr;
+HWND g_progressLabel = nullptr;
+HWND g_progressBar = nullptr;
+int g_lastAnnouncedProgress = -10;
 
 spokenloom::audio::EncoderSettings g_settings{};
 std::vector<spokenloom::speech::SpeechVoiceInfo> g_voices;
@@ -229,8 +234,10 @@ void layoutMainDialog(HWND dialog) {
         MoveWindow(g_voiceCombo, 16, 36, usableWidth, 190, TRUE);
     }
 
-    const int buttonY = (std::max)(100, height - 76);
-    const int statusY = (std::max)(130, height - 42);
+    const int buttonY = (std::max)(100, height - 112);
+    const int progressLabelY = buttonY + 34;
+    const int progressBarY = buttonY + 50;
+    const int statusY = (std::max)(progressBarY + 20, height - 34);
 
     if (g_showTextEditor) {
         if (g_textLabel != nullptr) {
@@ -250,8 +257,14 @@ void layoutMainDialog(HWND dialog) {
     if (g_cancelButton != nullptr) {
         MoveWindow(g_cancelButton, 164, buttonY, 160, 30, TRUE);
     }
+    if (g_progressLabel != nullptr) {
+        MoveWindow(g_progressLabel, 16, progressLabelY, usableWidth, 14, TRUE);
+    }
+    if (g_progressBar != nullptr) {
+        MoveWindow(g_progressBar, 16, progressBarY, usableWidth, 16, TRUE);
+    }
     if (g_statusText != nullptr) {
-        MoveWindow(g_statusText, 16, statusY, usableWidth, 34, TRUE);
+        MoveWindow(g_statusText, 16, statusY, usableWidth, 30, TRUE);
     }
 }
 
@@ -470,6 +483,42 @@ bool chooseMp3Destination(HWND owner, std::wstring& destination) {
     return true;
 }
 
+void setProgressValue(int percentage) {
+    if (g_progressBar == nullptr || !IsWindow(g_progressBar)) {
+        return;
+    }
+
+    const int safePercentage = (std::clamp)(percentage, 0, 100);
+    SendMessageW(g_progressBar, PBM_SETMARQUEE, FALSE, 0);
+    SendMessageW(g_progressBar, PBM_SETRANGE32, 0, 100);
+    SendMessageW(g_progressBar, PBM_SETPOS, safePercentage, 0);
+    SendMessageW(g_progressBar, PBM_SETSTATE, PBST_NORMAL, 0);
+    NotifyWinEvent(
+        EVENT_OBJECT_VALUECHANGE,
+        g_progressBar,
+        OBJID_CLIENT,
+        CHILDID_SELF);
+}
+
+void startProgressIndicator() {
+    g_lastAnnouncedProgress = -10;
+    if (g_progressLabel != nullptr) {
+        ShowWindow(g_progressLabel, SW_SHOW);
+    }
+    if (g_progressBar != nullptr) {
+        ShowWindow(g_progressBar, SW_SHOW);
+        SendMessageW(g_progressBar, PBM_SETRANGE32, 0, 100);
+        SendMessageW(g_progressBar, PBM_SETPOS, 0, 0);
+        SendMessageW(g_progressBar, PBM_SETSTATE, PBST_NORMAL, 0);
+        SendMessageW(g_progressBar, PBM_SETMARQUEE, TRUE, 35);
+        NotifyWinEvent(
+            EVENT_OBJECT_VALUECHANGE,
+            g_progressBar,
+            OBJID_CLIENT,
+            CHILDID_SELF);
+    }
+}
+
 void setConversionControls(bool converting) {
     if (g_voiceCombo != nullptr) {
         EnableWindow(g_voiceCombo, converting ? FALSE : TRUE);
@@ -560,10 +609,15 @@ void beginMp3Conversion(HWND window) {
     g_isConverting = true;
     g_closeWhenFinished = false;
     setConversionControls(true);
+    startProgressIndicator();
+    if (g_cancelButton != nullptr) {
+        SetFocus(g_cancelButton);
+    }
 
     setStatus(
-        L"Creating MP3 with " + selectedVoice.displayName +
-        L". Audio is encoded directly to the final MP3 file.");
+        L"Generating speech and encoding the MP3 with " +
+        selectedVoice.displayName +
+        L". Progress will update as text segments are completed.");
 
     g_worker = std::thread(
         [window, selectedVoice, text = std::move(text),
@@ -579,13 +633,31 @@ void beginMp3Conversion(HWND window) {
                 std::filesystem::path(destination),
                 settings,
                 stopToken,
+                [window](std::size_t completedCharacters,
+                         std::size_t totalCharacters) {
+                    if (totalCharacters == 0) {
+                        return;
+                    }
+
+                    // Reserve the final five percent for MP3 finalisation.
+                    const std::size_t progress =
+                        (completedCharacters * 95U) / totalCharacters;
+                    PostMessageW(
+                        window,
+                        kConversionProgressMessage,
+                        static_cast<WPARAM>((std::min)(
+                            progress, std::size_t{95})),
+                        0);
+                },
                 error);
 
             completion->cancelled = !completion->success &&
                 stopToken.stop_requested();
 
             if (completion->success) {
-                completion->message = L"MP3 created successfully.";
+                completion->message =
+                    L"Conversion complete. Your MP3 has been saved to:\n" +
+                    destination;
             } else if (completion->cancelled) {
                 completion->message =
                     L"Conversion cancelled. The incomplete MP3 was removed.";
@@ -621,15 +693,22 @@ INT_PTR CALLBACK mainContentDialogProcedure(
         g_createButton = GetDlgItem(dialog, IDC_CREATE_MP3);
         g_cancelButton = GetDlgItem(dialog, IDC_CANCEL_CONVERSION);
         g_statusText = GetDlgItem(dialog, IDC_STATUS_TEXT);
+        g_progressLabel = GetDlgItem(dialog, IDC_PROGRESS_LABEL);
+        g_progressBar = GetDlgItem(dialog, IDC_CONVERSION_PROGRESS);
 
         if (g_voiceLabel == nullptr || g_voiceCombo == nullptr ||
             g_textLabel == nullptr || g_textEdit == nullptr ||
             g_textModeHelp == nullptr || g_createButton == nullptr ||
-            g_cancelButton == nullptr || g_statusText == nullptr) {
+            g_cancelButton == nullptr || g_statusText == nullptr ||
+            g_progressLabel == nullptr || g_progressBar == nullptr) {
             return FALSE;
         }
 
         EnableWindow(g_cancelButton, FALSE);
+        ShowWindow(g_progressLabel, SW_HIDE);
+        ShowWindow(g_progressBar, SW_HIDE);
+        SendMessageW(g_progressBar, PBM_SETRANGE32, 0, 100);
+        SendMessageW(g_progressBar, PBM_SETPOS, 0, 0);
         refreshVoices();
 
         // The voice selector is the first tab stop in the dialog template.
@@ -783,6 +862,21 @@ LRESULT CALLBACK mainWindowProcedure(
         }
         break;
 
+    case kConversionProgressMessage: {
+        const int progress = static_cast<int>(wParam);
+        setProgressValue(progress);
+
+        // Announce useful ten-percent milestones instead of flooding NVDA
+        // with a status event for every completed SAPI text segment.
+        if (progress >= g_lastAnnouncedProgress + 10 || progress == 95) {
+            g_lastAnnouncedProgress = progress;
+            setStatus(
+                L"Generating speech and encoding MP3: " +
+                std::to_wstring(progress) + L" percent complete.");
+        }
+        return 0;
+    }
+
     case kConversionFinishedMessage: {
         std::unique_ptr<ConversionCompletion> completion(
             reinterpret_cast<ConversionCompletion*>(lParam));
@@ -795,15 +889,29 @@ LRESULT CALLBACK mainWindowProcedure(
         setConversionControls(false);
 
         if (completion->success) {
+            setProgressValue(100);
             setStatus(
-                L"Finished: " + completion->destination +
-                L". The MP3 was written without an intermediate WAV file.");
+                L"Conversion complete. MP3 saved to: " +
+                completion->destination);
             MessageBoxW(
                 window,
                 completion->message.c_str(),
-                L"Spokenloom",
+                L"Conversion complete",
                 MB_OK | MB_ICONINFORMATION);
         } else {
+            if (g_progressBar != nullptr) {
+                SendMessageW(g_progressBar, PBM_SETMARQUEE, FALSE, 0);
+                SendMessageW(
+                    g_progressBar,
+                    PBM_SETSTATE,
+                    completion->cancelled ? PBST_PAUSED : PBST_ERROR,
+                    0);
+                NotifyWinEvent(
+                    EVENT_OBJECT_VALUECHANGE,
+                    g_progressBar,
+                    OBJID_CLIENT,
+                    CHILDID_SELF);
+            }
             setStatus(completion->message);
             if (!completion->cancelled) {
                 MessageBoxW(
@@ -845,6 +953,8 @@ LRESULT CALLBACK mainWindowProcedure(
 
     case WM_DESTROY:
         g_mainDialog = nullptr;
+        g_progressBar = nullptr;
+        g_progressLabel = nullptr;
         PostQuitMessage(0);
         return 0;
 
@@ -875,6 +985,19 @@ int WINAPI wWinMain(
     }
 
     g_instance = instance;
+
+    INITCOMMONCONTROLSEX commonControls{};
+    commonControls.dwSize = sizeof(commonControls);
+    commonControls.dwICC = ICC_PROGRESS_CLASS;
+    if (!InitCommonControlsEx(&commonControls)) {
+        MessageBoxW(
+            nullptr,
+            L"Spokenloom could not initialize the Windows progress-bar control.",
+            L"Spokenloom",
+            MB_OK | MB_ICONERROR);
+        winrt::uninit_apartment();
+        return 1;
+    }
 
     WNDCLASSEXW windowClass{};
     windowClass.cbSize = sizeof(windowClass);
