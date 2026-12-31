@@ -8,7 +8,7 @@ Spokenloom turns text into audiobooks using local speech engines and direct audi
 
 - Native Win32 application shell.
 - SAPI 5 and Windows OneCore voice discovery.
-- Provider names are shown next to discovered voices.
+- Provider names are shown next to discovered voices. Missing SAPI voice names fall back to the SAPI token description and then a clearly identified registration name rather than an “Unnamed SAPI voice” placeholder.
 - Plain-text editor can be shown on the main screen or hidden so text is loaded through File > Open text... (user setting in Options).
 - UTF-8 / UTF-16 little-endian TXT loading.
 - First SAPI 5 to MP3 conversion path using Windows Media Foundation.

@@ -26,6 +26,45 @@ std::wstring takeCoTaskString(LPWSTR value) {
     return result;
 }
 
+std::wstring tokenNameFallback(const std::wstring& tokenId, std::size_t index) {
+    std::wstring tokenName = tokenId;
+    const std::size_t separator = tokenName.find_last_of(L"\\/");
+    if (separator != std::wstring::npos && separator + 1 < tokenName.size()) {
+        tokenName = tokenName.substr(separator + 1);
+    }
+
+    if (!tokenName.empty()) {
+        for (wchar_t& character : tokenName) {
+            if (character == L'_' || character == L'-') {
+                character = L' ';
+            }
+        }
+        return L"Registered voice (" + tokenName + L")";
+    }
+
+    return L"Registered SAPI 5 voice " + std::to_wstring(index + 1);
+}
+
+std::wstring tokenDescription(ISpObjectToken* token) {
+    if (token == nullptr) {
+        return {};
+    }
+
+    LPWSTR rawDescription = nullptr;
+    const HRESULT result = token->GetDescription(
+        LOCALE_USER_DEFAULT,
+        &rawDescription);
+
+    if (SUCCEEDED(result)) {
+        return takeCoTaskString(rawDescription);
+    }
+
+    if (rawDescription != nullptr) {
+        CoTaskMemFree(rawDescription);
+    }
+    return {};
+}
+
 std::wstring genderName(winrt::Windows::Media::SpeechSynthesis::VoiceGender gender) {
     using winrt::Windows::Media::SpeechSynthesis::VoiceGender;
 
@@ -83,9 +122,26 @@ std::vector<SpeechVoiceInfo> enumerateSapi5Voices(std::wstring& error) {
         SpeechVoiceInfo voice;
         voice.engine = SpeechEngineKind::Sapi5;
         voice.id = SUCCEEDED(idResult) ? takeCoTaskString(rawId) : L"";
-        voice.displayName = SUCCEEDED(nameResult)
-            ? takeCoTaskString(rawName)
-            : L"Unnamed SAPI voice";
+        if (FAILED(idResult) && rawId != nullptr) {
+            CoTaskMemFree(rawId);
+        }
+
+        if (SUCCEEDED(nameResult)) {
+            voice.displayName = takeCoTaskString(rawName);
+        } else if (rawName != nullptr) {
+            CoTaskMemFree(rawName);
+        }
+
+        // Some third-party SAPI registrations omit the "Name" value.
+        // Prefer SAPI's token description, then identify the registration.
+        // Never expose a generic "unnamed" voice entry to the user.
+        if (voice.displayName.empty()) {
+            voice.displayName = tokenDescription(token.Get());
+        }
+        if (voice.displayName.empty()) {
+            voice.displayName = tokenNameFallback(voice.id, index);
+        }
+
         voice.language = takeCoTaskString(rawLanguage);
 
         if (voice.id.empty()) {
@@ -108,18 +164,23 @@ std::vector<SpeechVoiceInfo> enumerateOneCoreVoices(std::wstring& error) {
 
         voices.reserve(installedVoices.Size());
 
+        std::size_t index = 0;
         for (const auto& installedVoice : installedVoices) {
             SpeechVoiceInfo voice;
             voice.engine = SpeechEngineKind::WindowsOneCore;
             voice.id = installedVoice.Id().c_str();
             voice.displayName = installedVoice.DisplayName().c_str();
             voice.language = installedVoice.Language().c_str();
+            if (voice.displayName.empty()) {
+                voice.displayName = tokenNameFallback(voice.id, index);
+            }
             voice.gender = genderName(installedVoice.Gender());
             voice.description = installedVoice.Description().c_str();
 
             if (!voice.id.empty()) {
                 voices.push_back(std::move(voice));
             }
+            ++index;
         }
     } catch (const winrt::hresult_error& exception) {
         error = L"Windows OneCore voice discovery failed: ";

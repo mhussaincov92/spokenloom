@@ -12,7 +12,7 @@ The Options setting **Show the editable text area on the main window** controls 
 
 ## Manual NVDA regression procedure
 
-Run this procedure on a supported Windows machine with NVDA enabled. Repeat it after changes to window layout, controls, menus, or focus handling.
+Run this procedure on a supported Windows machine with NVDA enabled. Repeat it after changes to window layout, controls, menus, focus handling, or voice discovery. Where available, repeat the core name, role, and focus checks with Windows Narrator and JAWS as secondary screen-reader checks.
 
 1. Launch Spokenloom. NVDA should announce the application window and move focus to the speech-voice selector. It must not report the selector as an unnamed control.
 2. Use Tab and Shift+Tab. The visible focus order should be speech voice, text editor, Create MP3, and Cancel conversion. Disabled controls must be announced as unavailable and skipped or handled according to normal Windows behaviour.
@@ -29,7 +29,7 @@ Run this procedure on a supported Windows machine with NVDA enabled. Repeat it a
 
 - The application and main window have a meaningful title.
 - Every focusable control has a meaningful accessible name and standard Windows role.
-- The selected speech voice is distinguishable by provider and voice name; no generic or unnamed voice label is acceptable.
+- The selected speech voice is distinguishable by provider and voice name. If a SAPI registration omits its Name value, Spokenloom tries the SAPI token description and then shows an explicit registration-token fallback; it must never show the generic text “Unnamed SAPI voice”.
 - Focus must be visible and predictable. The first main-window focus target is the speech-voice selector.
 - Dynamic status text must notify accessibility clients when it changes.
 - Standard menu mnemonics and dialog keyboard behaviour must work.
