@@ -218,8 +218,8 @@ void layoutMainDialog(HWND dialog) {
     RECT client{};
     GetClientRect(dialog, &client);
 
-    const int width = (std::max)(1, client.right - client.left);
-    const int height = (std::max)(1, client.bottom - client.top);
+    const int width = (std::max)(1, static_cast<int>(client.right - client.left));
+    const int height = (std::max)(1, static_cast<int>(client.bottom - client.top));
     const int usableWidth = (std::max)(1, width - 32);
 
     if (g_voiceLabel != nullptr) {
@@ -664,7 +664,7 @@ LRESULT CALLBACK mainWindowProcedure(
     LPARAM lParam) {
 
     switch (message) {
-    case WM_CREATE:
+    case WM_CREATE: {
         g_mainDialog = CreateDialogParamW(
             g_instance,
             MAKEINTRESOURCEW(IDD_MAIN_CONTENT),
@@ -688,6 +688,7 @@ LRESULT CALLBACK mainWindowProcedure(
             (std::max)(1L, client.bottom - client.top),
             TRUE);
         return 0;
+    }
 
     case WM_SIZE:
         if (g_mainDialog != nullptr) {
