@@ -266,6 +266,18 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 }
             }
 
+            if (proposed.enabled &&
+                typedApiKey.empty() &&
+                clearKey &&
+                !isLoopback(endpoint.host)) {
+                showValidationError(
+                    dialog,
+                    IDC_SPEECH_SERVICE_API_KEY,
+                    L"Removing this key would leave the remote service enabled without authentication. "
+                    L"Enter a replacement key, or disable the provider before removing its saved key.");
+                return TRUE;
+            }
+
             if (!typedApiKey.empty()) {
                 std::wstring credentialError;
                 std::wstring keyCopy = typedApiKey;

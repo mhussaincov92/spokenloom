@@ -128,3 +128,14 @@ The SAPI 5 speaking-rate slider is available in File > Options. Its documented r
 ## OpenAI-compatible speech integration (in development)
 
 Spokenloom is adding a model-neutral speech endpoint contract. It accepts a configurable HTTPS base URL, model and voice rather than a built-in model catalogue. Plain HTTP is permitted only for a loopback local service. Requests use WAV output for local format conversion; optional speed is sent only when explicitly enabled because compatible servers do not all support it. API credentials will be stored in Windows Credential Manager, not in the preferences registry. No remote request is made unless the user explicitly enables and selects this provider.
+
+
+### Configure a compatible speech service
+
+Open **File > Configure speech service...** to enter the base URL, model, voice, optional instructions and optional speed. The current example for a local Kokoro-compatible service is:
+
+- Base URL: `http://127.0.0.1:8880/v1`
+- Model: `kokoro`
+- Voice: `bf_george`
+
+These are example values, not an embedded model or server. Start a compatible local service separately before selecting its voice in Spokenloom. For a remote endpoint, use its HTTPS URL and a provider-issued API key. The key is held in Windows Credential Manager and is not written to the ordinary preferences registry. Spokenloom sends the text being converted to whichever endpoint you select; do not use a remote service for private material unless you trust its data-handling terms.

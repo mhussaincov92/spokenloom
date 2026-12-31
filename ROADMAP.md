@@ -283,3 +283,8 @@ These are references for investigation, not dependencies and not code to copy:
 - Treat the speed field as optional and capability-dependent. Do not send it unless enabled for that service.
 - Keep local servers such as Kokoro-compatible endpoints usable without cloud credentials.
 - Test request encoding, URL security, chunk splitting, cancellation, HTTP failures, WAV decoding/resampling, and the complete MP3/Opus paths against a local fake server.
+
+
+- Provide a native, keyboard-accessible File > Configure speech service... dialog with labelled endpoint, model, voice, instructions, optional speed and password-key fields; keep API keys in Windows Credential Manager rather than the ordinary registry.
+- Show an enabled compatible endpoint as a selectable speech voice and use the same generic MP3/Opus encoder pipeline for both SAPI and compatible providers.
+- Require replacement credentials before allowing an enabled remote provider to lose its saved API key; allow loopback local services to run without a key.
