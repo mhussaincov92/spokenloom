@@ -902,7 +902,7 @@ LRESULT CALLBACK mainWindowProcedure(
         if (progress >= g_lastAnnouncedProgress + 10 || progress == 95) {
             g_lastAnnouncedProgress = progress;
             setStatus(
-                L"Generating speech and encoding MP3: " +
+                L"Generating speech and encoding audio: " +
                 std::to_wstring(progress) + L" percent complete.");
         }
         return 0;
