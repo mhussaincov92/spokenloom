@@ -1,0 +1,21 @@
+#pragma once
+
+#include <string>
+
+namespace spokenloom::speech {
+
+enum class SpeechEngineKind {
+    Sapi5,
+    WindowsOneCore
+};
+
+struct SpeechVoiceInfo {
+    SpeechEngineKind engine{SpeechEngineKind::Sapi5};
+    std::wstring id;
+    std::wstring displayName;
+    std::wstring language;
+    std::wstring gender;
+    std::wstring description;
+};
+
+} // namespace spokenloom::speech
