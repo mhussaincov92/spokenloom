@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <filesystem>
 #include <cctype>
 #include <cstdint>
 #include <cstring>
@@ -17,6 +18,8 @@
 #include "speech/OpenAiCompatibleSpeechProvider.h"
 
 #include "speech/OpenAiCompatibleRequest.h"
+#include "audio/Sapi5ToMp3.h"
+#include "audio/Sapi5ToOpus.h"
 
 namespace {
 
@@ -379,6 +382,124 @@ bool runOpenAiCompatibleRuntimeTests() {
                     !generated.load() &&
                     error == "Conversion cancelled.",
                 "Cancelling a pending HTTP request closes it promptly.") && passed;
+        }
+    }
+
+
+    {
+        FakeSpeechServer server;
+        const auto destination =
+            std::filesystem::temp_directory_path() /
+            (L"Spokenloom-OpenAI-Compatible-" +
+             std::to_wstring(GetCurrentProcessId()) + L".mp3");
+        std::error_code fileError;
+        std::filesystem::remove(destination, fileError);
+
+        if (!server.valid()) {
+            passed = check(
+                false,
+                "Create the local endpoint for the end-to-end MP3 provider test.") && passed;
+        } else {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"bf_george";
+
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            spokenloom::audio::EncoderSettings encoderSettings;
+            encoderSettings.outputContainer =
+                spokenloom::audio::OutputContainer::Mp3;
+            encoderSettings.outputChannels =
+                spokenloom::audio::ChannelLayout::Mono;
+            encoderSettings.outputSampleRateHz = 48'000U;
+            encoderSettings.targetBitrateBps = 128'000U;
+
+            spokenloom::audio::ConversionMetrics metrics{};
+            std::string error;
+            const bool generated = spokenloom::audio::createSpeechProviderMp3(
+                provider,
+                L"End-to-end OpenAI-compatible MP3 test.",
+                destination,
+                encoderSettings,
+                0,
+                std::stop_token{},
+                {},
+                error,
+                &metrics);
+            const bool validFile = generated &&
+                std::filesystem::exists(destination, fileError) &&
+                !fileError &&
+                std::filesystem::file_size(destination, fileError) > 128U &&
+                !fileError;
+            passed = check(
+                validFile,
+                generated
+                    ? "A local compatible speech response produces a finished MP3 file through the shared encoder."
+                    : "The local compatible speech response produces a finished MP3 file through the shared encoder.") && passed;
+            std::filesystem::remove(destination, fileError);
+        }
+    }
+
+    {
+        FakeSpeechServer server;
+        const auto destination =
+            std::filesystem::temp_directory_path() /
+            (L"Spokenloom-OpenAI-Compatible-" +
+             std::to_wstring(GetCurrentProcessId()) + L".opus");
+        std::error_code fileError;
+        std::filesystem::remove(destination, fileError);
+
+        if (!server.valid()) {
+            passed = check(
+                false,
+                "Create the local endpoint for the end-to-end Opus provider test.") && passed;
+        } else {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"bf_george";
+
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            spokenloom::audio::EncoderSettings encoderSettings;
+            encoderSettings.outputContainer =
+                spokenloom::audio::OutputContainer::OggOpus;
+            encoderSettings.outputChannels =
+                spokenloom::audio::ChannelLayout::Mono;
+            encoderSettings.outputSampleRateHz = 48'000U;
+            encoderSettings.targetBitrateBps = 64'000U;
+
+            spokenloom::audio::ConversionMetrics metrics{};
+            std::string error;
+            const bool generated = spokenloom::audio::createSpeechProviderOpus(
+                provider,
+                L"End-to-end OpenAI-compatible Opus test.",
+                destination,
+                encoderSettings,
+                0,
+                std::stop_token{},
+                {},
+                error,
+                &metrics);
+            bool hasOggHeader = false;
+            if (generated &&
+                std::filesystem::exists(destination, fileError) &&
+                !fileError) {
+                std::ifstream input(destination, std::ios::binary);
+                char signature[4]{};
+                input.read(signature, sizeof(signature));
+                hasOggHeader = input.gcount() == 4 &&
+                    std::string(signature, sizeof(signature)) == "OggS" &&
+                    std::filesystem::file_size(destination, fileError) > 128U &&
+                    !fileError;
+            }
+            passed = check(
+                hasOggHeader,
+                "A local compatible speech response produces a finished Ogg Opus file through the shared encoder.") && passed;
+            std::filesystem::remove(destination, fileError);
         }
     }
 

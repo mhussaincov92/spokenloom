@@ -281,6 +281,10 @@ add_executable(SpokenloomOpenAiCompatibleRuntimeProbe
     tests/OpenAiCompatibleRuntimeProbe.cpp
     src/speech/OpenAiCompatibleRequest.cpp
     src/speech/OpenAiCompatibleSpeechProvider.cpp
+    src/audio/Sapi5ToMp3.cpp
+    src/audio/Sapi5ToOpus.cpp
+    src/audio/Mp3Encoder.cpp
+    src/audio/OggOpusEncoder.cpp
 )
 target_include_directories(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -300,6 +304,7 @@ target_link_libraries(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
     mfuuid
     ole32
     ws2_32
+    opus
 )
 if(MSVC)
     target_compile_options(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
