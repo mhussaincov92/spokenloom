@@ -296,9 +296,9 @@ bool runOpenAiCompatibleRuntimeTests() {
             passed = check(
                 server.receivedRequest() &&
                     server.requestPath() == "/v1/audio/speech" &&
-                    server.requestBody().find(String.raw`"model":"kokoro"`) != std::string::npos &&
-                    server.requestBody().find(String.raw`"voice":"bf_george"`) != std::string::npos &&
-                    server.requestBody().find(String.raw`"speed":0.9`) != std::string::npos,
+                    server.requestBody().find(R"json("model":"kokoro")json") != std::string::npos &&
+                    server.requestBody().find(R"json("voice":"bf_george")json") != std::string::npos &&
+                    server.requestBody().find(R"json("speed":0.9)json") != std::string::npos,
                 "The provider sends the expected route and model/voice/speed JSON.") && passed;
             passed = check(
                 sink.formatReceived_ &&
