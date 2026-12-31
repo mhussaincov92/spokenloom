@@ -139,6 +139,26 @@ int main() {
     }
 
     bool ok = true;
+    const bool legacyDocRecognised =
+        spokenloom::documents::isSupportedDocument(
+            std::filesystem::path("legacy.doc"));
+    const bool pdfRecognised =
+        spokenloom::documents::isSupportedDocument(
+            std::filesystem::path("book.PDF"));
+    const bool docxRecognised =
+        spokenloom::documents::isSupportedDocument(
+            std::filesystem::path("book.docx"));
+    const bool epubRecognised =
+        spokenloom::documents::isSupportedDocument(
+            std::filesystem::path("book.epub"));
+    if (!legacyDocRecognised || !pdfRecognised ||
+        !docxRecognised || !epubRecognised) {
+        std::cerr << "FAIL: one or more supported document extensions were not recognised.\n";
+        ok = false;
+    } else {
+        std::cout << "PASS: DOC, PDF, DOCX, and EPUB extensions are recognised.\n";
+    }
+
     ok = checkDocument(
         docx,
         L"Word paragraph two.",

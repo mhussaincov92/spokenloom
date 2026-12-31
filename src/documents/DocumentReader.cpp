@@ -887,7 +887,23 @@ bool readWithWindowsIFilter(
             }
         }
 
-        text.push_back(L'\n');
+        switch (chunk.breakType) {
+        case CHUNK_EOW:
+            text.push_back(L' ');
+            break;
+        case CHUNK_EOS:
+            text.push_back(L'\n');
+            break;
+        case CHUNK_EOP:
+            text += L"\n\n";
+            break;
+        case CHUNK_EOC:
+            text += L"\n\n\n";
+            break;
+        case CHUNK_NO_BREAK:
+        default:
+            break;
+        }
     }
 
     tidyDocumentText(text);
