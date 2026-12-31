@@ -65,9 +65,22 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
         return result;
     }
 
-    const auto inputBegin = std::istreambuf_iterator<char>(input);
-    const auto inputEnd = std::istreambuf_iterator<char>();
-    const std::vector<unsigned char> bytes(inputBegin, inputEnd);
+    input.seekg(0, std::ios::end);
+    const std::streamoff fileLength = input.tellg();
+    if (fileLength < 0) {
+        result.error = "Could not determine the Ogg output file length.";
+        return result;
+    }
+    input.seekg(0, std::ios::beg);
+
+    std::vector<unsigned char> bytes(static_cast<std::size_t>(fileLength));
+    if (!bytes.empty() &&
+        !input.read(
+            reinterpret_cast<char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()))) {
+        result.error = "Could not read the complete Ogg output file.";
+        return result;
+    }
 
     std::size_t offset = 0;
     while (offset < bytes.size()) {
