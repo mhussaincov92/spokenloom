@@ -155,6 +155,7 @@ add_executable(Spokenloom WIN32
     src/app/ThirdPartyNoticesDialog.cpp
     src/app/LiveRegionAnnouncer.cpp
     src/app/SpeechCredentialStore.cpp
+    src/app/SpeechServiceDialog.cpp
     src/speech/OpenAiCompatibleRequest.cpp
     src/speech/OpenAiCompatibleSpeechProvider.cpp
     src/speech/VoiceCatalog.cpp

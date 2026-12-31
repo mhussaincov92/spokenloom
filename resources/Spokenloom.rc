@@ -105,3 +105,61 @@ BEGIN
                     ES_NOHIDESEL | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP
     DEFPUSHBUTTON   "&Close", IDOK, 464, 350, 48, 18
 END
+
+IDD_SPEECH_SERVICE DIALOGEX 0, 0, 520, 420
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "OpenAI-compatible speech service"
+FONT 9, "Segoe UI"
+BEGIN
+    CONTROL         "&Enable this speech provider",
+                    IDC_SPEECH_SERVICE_ENABLED, "Button",
+                    BS_AUTOCHECKBOX | WS_TABSTOP, 8, 8, 240, 16
+
+    LTEXT           "&Base URL:", IDC_SPEECH_SERVICE_BASE_URL_LABEL,
+                    8, 32, 96, 12
+    EDITTEXT        IDC_SPEECH_SERVICE_BASE_URL, 112, 30, 400, 18,
+                    ES_AUTOHSCROLL | WS_TABSTOP
+
+    LTEXT           "&Model:", IDC_SPEECH_SERVICE_MODEL_LABEL,
+                    8, 58, 96, 12
+    EDITTEXT        IDC_SPEECH_SERVICE_MODEL, 112, 56, 400, 18,
+                    ES_AUTOHSCROLL | WS_TABSTOP
+
+    LTEXT           "&Voice:", IDC_SPEECH_SERVICE_VOICE_LABEL,
+                    8, 84, 96, 12
+    EDITTEXT        IDC_SPEECH_SERVICE_VOICE, 112, 82, 400, 18,
+                    ES_AUTOHSCROLL | WS_TABSTOP
+
+    LTEXT           "&Instructions:", IDC_SPEECH_SERVICE_INSTRUCTIONS_LABEL,
+                    8, 110, 96, 12
+    EDITTEXT        IDC_SPEECH_SERVICE_INSTRUCTIONS, 112, 108, 400, 54,
+                    ES_LEFT | ES_MULTILINE | ES_AUTOVSCROLL |
+                    ES_WANTRETURN | WS_VSCROLL | WS_TABSTOP
+
+    CONTROL         "Send optional &speed parameter",
+                    IDC_SPEECH_SERVICE_SEND_SPEED, "Button",
+                    BS_AUTOCHECKBOX | WS_TABSTOP, 8, 172, 220, 16
+    LTEXT           "Speed (0.25 to 4.0):", IDC_SPEECH_SERVICE_SPEED_LABEL,
+                    240, 174, 120, 12
+    EDITTEXT        IDC_SPEECH_SERVICE_SPEED, 364, 170, 80, 18,
+                    ES_AUTOHSCROLL | WS_TABSTOP
+
+    LTEXT           "&API key:", IDC_SPEECH_SERVICE_API_KEY_LABEL,
+                    8, 204, 96, 12
+    EDITTEXT        IDC_SPEECH_SERVICE_API_KEY, 112, 202, 400, 18,
+                    ES_PASSWORD | ES_AUTOHSCROLL | WS_TABSTOP
+    LTEXT           "Leave blank to keep the saved key. The key is stored in Windows Credential Manager.",
+                    IDC_SPEECH_SERVICE_API_KEY_STATUS, 112, 224, 400, 28
+    CONTROL         "&Remove the saved key for this endpoint",
+                    IDC_SPEECH_SERVICE_CLEAR_KEY, "Button",
+                    BS_AUTOCHECKBOX | WS_TABSTOP, 112, 256, 400, 16
+
+    LTEXT           "Privacy: the service receives your text. Remote services require HTTPS and may charge you. Plain HTTP is allowed only for loopback addresses such as localhost. Local services can run without an API key.",
+                    -1, 8, 286, 504, 54
+
+    LTEXT           "Example local endpoint: http://127.0.0.1:8880/v1   Model: kokoro   Voice: bf_george",
+                    -1, 8, 344, 504, 18
+
+    DEFPUSHBUTTON   "&Save", IDOK, 404, 390, 52, 20
+    PUSHBUTTON      "Cancel", IDCANCEL, 464, 390, 48, 20
+END
