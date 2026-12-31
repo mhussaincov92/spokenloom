@@ -1,0 +1,48 @@
+cmake_minimum_required(VERSION 3.24)
+
+project(Spokenloom
+    VERSION 0.1.0
+    DESCRIPTION "NVDA-first native Windows audiobook creator"
+    LANGUAGES CXX
+)
+
+if(NOT WIN32)
+    message(FATAL_ERROR "Spokenloom is currently a native Windows application.")
+endif()
+
+add_executable(Spokenloom WIN32
+    src/main.cpp
+    src/app/OptionsDialog.cpp
+    resources/Spokenloom.rc
+)
+
+target_include_directories(Spokenloom PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+
+target_compile_features(Spokenloom PRIVATE cxx_std_20)
+
+target_compile_definitions(Spokenloom PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+
+target_link_libraries(Spokenloom PRIVATE
+    comctl32
+    user32
+)
+
+if(MSVC)
+    target_compile_options(Spokenloom PRIVATE
+        /W4
+        /permissive-
+        /utf-8
+        /EHsc
+    )
+endif()
+
+set_target_properties(Spokenloom PROPERTIES
+    OUTPUT_NAME "Spokenloom"
+)
