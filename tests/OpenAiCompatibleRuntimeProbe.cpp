@@ -20,6 +20,8 @@
 
 namespace {
 
+bool check(bool passed, const char* message);
+
 
 void putLittleEndian16(std::vector<unsigned char>& bytes, std::size_t offset, std::uint16_t value) {
     bytes[offset] = static_cast<unsigned char>(value & 0xFFU);
@@ -418,22 +420,23 @@ int main() {
 
     std::string body;
     const std::wstring input =
-        L"Quote: \"hello\". Path: C:\\Books\\one. New line:\nCaf\u00E9.";
+        LR"input(Quote: "hello". Path: C:\Books\one. New line:
+Café.)input";
     passed = check(
         buildOpenAiCompatibleSpeechRequest(settings, input, body, error),
         "A request with model, voice, speed and instructions can be built.") && passed;
     passed = check(
-            body.find(String.raw`"speed"`) == std::string::npos,
-            body.find(String.raw`"voice":"voice_british_01"`) != std::string::npos &&
-            body.find(String.raw`"response_format":"wav"`) != std::string::npos &&
-            body.find(String.raw`"speed":0.85`) != std::string::npos,
+        body.find(R"json("model":"model-that-does-not-need-to-be-in-a-built-in-list")json") != std::string::npos &&
+            body.find(R"json("voice":"voice_british_01")json") != std::string::npos &&
+            body.find(R"json("response_format":"wav")json") != std::string::npos &&
+            body.find(R"json("speed":0.85)json") != std::string::npos,
         "The request uses configurable model/voice and includes WAV plus optional speed.") && passed;
     passed = check(
-        body.find("\\\\\\"hello\\\\\\"") != std::string::npos &&
-        body.find(String.raw`\\"hello\\"`) != std::string::npos &&
-            body.find(String.raw`C:\\\\Books`) != std::string::npos &&
-            body.find(String.raw`\n`) != std::string::npos &&
+        body.find(R"json(\"hello\")json") != std::string::npos &&
+            body.find(R"json(C:\\Books)json") != std::string::npos &&
+            body.find(R"json(\n)json") != std::string::npos &&
             body.find("Caf\xC3\xA9") != std::string::npos,
+        "Quotes, backslashes, newlines and UTF-8 text are escaped safely.") && passed;
 
     settings.baseUrl = L"http://127.0.0.1:8880/v1";
     passed = check(
@@ -458,7 +461,7 @@ int main() {
     settings.sendSpeed = false;
     passed = check(
         buildOpenAiCompatibleSpeechRequest(settings, L"Hello.", body, error) &&
-            body.find("\\"speed\\"") == std::string::npos,
+            body.find(R"json("speed")json") == std::string::npos,
         "Speed is omitted unless the user enables the optional parameter.") && passed;
 
     settings.sendSpeed = true;
@@ -483,3 +486,4 @@ int main() {
     std::cout << "PASS: OpenAI-compatible speech runtime tests succeeded.\n";
     return 0;
 }
+
