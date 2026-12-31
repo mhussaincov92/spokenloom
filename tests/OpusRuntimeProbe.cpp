@@ -231,8 +231,13 @@ bool runEncodingCase(
                   << "\n";
     }
 
-    std::error_code ignored;
-    std::filesystem::remove(destination, ignored);
+    std::error_code removeError;
+    std::filesystem::remove(destination, removeError);
+    if (removeError) {
+        std::cerr << "Could not remove Opus probe output: "
+                  << removeError.message() << "\n";
+        return false;
+    }
     return correct;
 }
 
