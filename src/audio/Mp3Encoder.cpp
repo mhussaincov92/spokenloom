@@ -34,23 +34,81 @@ bool hasValue(
     return std::find(values.begin(), values.end(), value) != values.end();
 }
 
+bool isMpeg1Rate(std::uint32_t sampleRateHz) {
+    return sampleRateHz == 32'000 ||
+        sampleRateHz == 44'100 ||
+        sampleRateHz == 48'000;
+}
+
+bool isMpeg2Rate(std::uint32_t sampleRateHz) {
+    return sampleRateHz == 8'000 ||
+        sampleRateHz == 11'025 ||
+        sampleRateHz == 12'000 ||
+        sampleRateHz == 16'000 ||
+        sampleRateHz == 22'050 ||
+        sampleRateHz == 24'000;
+}
+
 bool isSupportedCombination(
     std::uint32_t sampleRateHz,
+    ChannelLayout channels,
     std::uint32_t bitrateBps) {
 
-    // The built-in Windows Media Foundation MP3 encoder documents these
-    // output sample rates and the standard Layer III bitrates (plus 144 kbps).
-    static const std::vector<std::uint32_t> supportedRates{
-        32'000, 44'100, 48'000
-    };
-    static const std::vector<std::uint32_t> supportedBitrates{
+    static const std::vector<std::uint32_t> mpeg1Bitrates{
         32'000, 40'000, 48'000, 56'000, 64'000, 80'000, 96'000,
         112'000, 128'000, 144'000, 160'000, 192'000, 224'000,
         256'000, 320'000
     };
 
-    return hasValue(supportedRates, sampleRateHz) &&
-        hasValue(supportedBitrates, bitrateBps);
+    static const std::vector<std::uint32_t> mpeg2Bitrates{
+        8'000, 16'000, 24'000, 32'000, 40'000, 48'000, 56'000,
+        64'000, 80'000, 96'000, 112'000, 144'000, 160'000
+    };
+
+    if (isMpeg1Rate(sampleRateHz)) {
+        return hasValue(mpeg1Bitrates, bitrateBps);
+    }
+
+    if (!isMpeg2Rate(sampleRateHz)) {
+        return false;
+    }
+
+    // The Windows MP3 encoder excludes the 80-160 kbps combinations at
+    // 8 kHz, 11.025 kHz, and 12 kHz.
+    const bool lowMpeg2Rate =
+        sampleRateHz == 8'000 ||
+        sampleRateHz == 11'025 ||
+        sampleRateHz == 12'000;
+
+    if (lowMpeg2Rate && bitrateBps >= 80'000) {
+        return false;
+    }
+
+    // The Windows encoder documents no 8/16/24 kbps stereo output at 8 kHz.
+    if (sampleRateHz == 8'000 &&
+        channels == ChannelLayout::Stereo &&
+        (bitrateBps == 8'000 || bitrateBps == 16'000 || bitrateBps == 24'000)) {
+        return false;
+    }
+
+    if (hasValue(mpeg2Bitrates, bitrateBps)) {
+        return true;
+    }
+
+    // Additional Windows encoder combinations beyond the standard tables.
+    if (bitrateBps == 18'000 || bitrateBps == 20'000) {
+        if (sampleRateHz == 11'025 || sampleRateHz == 12'000) {
+            return true;
+        }
+        if (sampleRateHz == 8'000) {
+            return channels == ChannelLayout::Stereo;
+        }
+        if (sampleRateHz == 16'000) {
+            return channels == ChannelLayout::Mono;
+        }
+    }
+
+    return false;
 }
 
 HRESULT initializeMp3OutputType(
@@ -128,15 +186,16 @@ Mp3Encoder::Mp3Encoder() {
     capabilities_.supportsStereo = true;
     capabilities_.sampleRates.rule = SampleRateRule::ExplicitRates;
     capabilities_.sampleRates.supportedRatesHz = {
+        8'000, 11'025, 12'000, 16'000, 22'050, 24'000,
         32'000, 44'100, 48'000
     };
-    capabilities_.minimumBitrateBps = 32'000;
+    capabilities_.minimumBitrateBps = 8'000;
     capabilities_.maximumBitrateBps = 320'000;
     capabilities_.supportsCustomBitrate = false;
     capabilities_.supportedBitratesBps = {
-        32'000, 40'000, 48'000, 56'000, 64'000, 80'000, 96'000,
-        112'000, 128'000, 144'000, 160'000, 192'000, 224'000,
-        256'000, 320'000
+        8'000, 16'000, 24'000, 32'000, 40'000, 48'000, 56'000,
+        18'000, 20'000, 64'000, 80'000, 96'000, 112'000,
+        128'000, 144'000, 160'000, 192'000, 224'000, 256'000, 320'000
     };
 }
 
@@ -164,13 +223,15 @@ bool Mp3Encoder::begin(
     }
 
     if (!capabilities_.sampleRates.supports(format.sampleRateHz)) {
-        error = "The built-in Windows MP3 encoder supports 32000, 44100, "
-                "and 48000 Hz output. This setting is not silently resampled.";
+        error = "The Windows MP3 encoder does not support this sample rate. "
+                "Supported MPEG rates include 8000, 11025, 12000, 16000, "
+                "22050, 24000, 32000, 44100, and 48000 Hz.";
         return false;
     }
 
     const std::uint32_t bitrate = settings.targetBitrateBps;
-    if (!isSupportedCombination(format.sampleRateHz, bitrate)) {
+    if (!isSupportedCombination(
+            format.sampleRateHz, format.channels, bitrate)) {
         error = "The selected bitrate is not supported by the Windows MP3 "
                 "encoder for this sample rate and channel layout. Choose a "
                 "valid MPEG Layer III bitrate for the selected format.";
