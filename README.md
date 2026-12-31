@@ -11,12 +11,14 @@ Spokenloom turns text into audiobooks using local speech engines and direct audi
 - Provider names are shown next to discovered voices. Missing SAPI voice names fall back to the SAPI token description and then a clearly identified registration name rather than an “Unnamed SAPI voice” placeholder.
 - Plain-text editor can be shown on the main screen or hidden so text is loaded through File > Open text... (user setting in Options).
 - UTF-8 / UTF-16 little-endian TXT loading.
-- First SAPI 5 to MP3 conversion path using Windows Media Foundation.
-- Main-window progress bar with throttled screen-reader status announcements and a “Conversion complete” notification when the MP3 is finalised.
+- SAPI 5 to MP3 conversion through Windows Media Foundation.
+- SAPI 5 to Ogg Opus conversion through statically linked libopus.
+- Main-window progress bar with throttled screen-reader status announcements and a format-aware “Conversion complete” notification when the selected output is finalised.
 - Direct writing to the final MP3 destination; no intermediate WAV file.
-- Output options for mono/stereo, sample rate, and bitrate.
+- Output format selection (MP3 or Ogg Opus), mono/stereo, supported sample rates, and editable bitrate in bits per second.
+- SAPI 5 vendor/provider information where the voice registration exposes a Vendor attribute.
 
-**OneCore voices are currently discovered and displayed but are not yet connected to synthesis/export.** MP3 export currently uses SAPI 5 voices. The optional NaturalVoiceSAPIAdapter path can expose Narrator Natural voices as SAPI voices if the adapter is separately installed and functioning.
+**OneCore voices are currently discovered and displayed but are not yet connected to synthesis/export.** Both MP3 and Ogg Opus export currently use SAPI 5 voices. The optional NaturalVoiceSAPIAdapter path can expose Narrator Natural voices as SAPI voices if the adapter is separately installed and functioning.
 
 ## Microsoft voice families
 
@@ -73,15 +75,15 @@ Every completed feature must be checked for:
 
 ## Windows runtime validation
 
-The automatic Windows workflow runs a Media Foundation MP3 runtime probe using the same encoder class as the application. It creates a real temporary MP3 with 48 kHz mono 16-bit PCM input at 128 kbps and checks the output. The probe runs on Windows Server 2025 and Windows Server 2022 hosted virtual machines; it is a runtime codec test, not merely a compiler check. See [MP3 runtime testing](docs/MP3_RUNTIME_TESTING.md) for details and local instructions.
+The automatic Windows workflow runs the same MP3 and Ogg Opus encoder classes used by the application. The MP3 probe covers multiple sample rates, channel layouts, bitrate acceptance, and rejection of a non-standard bitrate. The Opus probe checks mono/stereo output, irregular PCM input blocks, Opus headers, Ogg checksums, final granule positions, invalid settings, and partial-file cleanup. These are runtime codec tests on Windows Server 2025 and Windows Server 2022 hosted virtual machines, not merely compiler checks. Manual testing with installed SAPI 5 engines and NVDA is still required.
 
 ## Audio output notes
 
-The MP3 encoder accepts only the sample rates and bitrates it actually supports. Unsupported settings are reported; the application must not silently clamp or replace them. Mono is normally suitable for narration; stereo is available for two-channel output.
+MP3 accepts only combinations exposed by the installed Windows encoder; Opus supports editable bitrates from 500 to 512000 bps and its five valid encoder input rates. Unsupported settings are reported; Spokenloom never silently clamps or replaces them. Mono is normally suitable for narration; stereo is available for two-channel output.
 
 ## Licensing
 
-Third-party encoder libraries will be selected and reviewed before they are bundled. Their licences, notices, and any source/relinking obligations must be respected.
+libopus v1.6 is built statically into the application from its upstream source. Its BSD-3-Clause licence and notices must accompany redistributed builds. Other third-party encoder libraries will be selected and reviewed before they are bundled. Their licences, notices, and any source/relinking obligations must be respected.
 
 
 See [the accessibility checklist](docs/ACCESSIBILITY.md) for the manual NVDA regression procedure and release gate.
