@@ -118,3 +118,8 @@ The application is distributed as a single executable, but registry preferences 
 ### PDF engine and licence notices
 
 Spokenloom pins the PDFium Windows x64 package by release URL and SHA-256 digest during CMake configuration. Its DLL and supplied third-party licence notices are embedded as executable resources. The Help menu provides the bundled notices. PDFium is loaded only when importing a PDF; the temporary DLL copy is removed when Spokenloom exits.
+
+
+## Speaking rate
+
+The SAPI 5 speaking-rate slider is available in File > Options. Its documented range is -10 (slowest) through 0 (normal) to +10 (fastest). Speech engines vary in how much audible change each step produces. The value is remembered in the current Windows user profile and is applied to both MP3 and Ogg Opus synthesis.

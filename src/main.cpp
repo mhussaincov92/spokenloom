@@ -97,6 +97,8 @@ void loadSavedPreferences() {
 
     g_settings = preferences.encoderSettings;
     g_showTextEditor = preferences.showTextEditor;
+    g_sapiRateAdjustment = spokenloom::speech::clampSapiRateAdjustment(
+        preferences.sapiRateAdjustment);
     g_defaultOutputDirectory = std::move(preferences.defaultOutputDirectory);
     g_preferredVoiceEngine = preferences.preferredVoiceEngine;
     g_preferredVoiceId = std::move(preferences.preferredVoiceId);
@@ -106,6 +108,8 @@ bool saveCurrentPreferences(std::wstring& error) {
     spokenloom::app::UserPreferences preferences;
     preferences.encoderSettings = g_settings;
     preferences.showTextEditor = g_showTextEditor;
+    preferences.sapiRateAdjustment =
+        spokenloom::speech::clampSapiRateAdjustment(g_sapiRateAdjustment);
     preferences.defaultOutputDirectory = g_defaultOutputDirectory;
     preferences.preferredVoiceEngine = g_preferredVoiceEngine;
     preferences.preferredVoiceId = g_preferredVoiceId;
@@ -1434,7 +1438,8 @@ LRESULT CALLBACK mainWindowProcedure(
                     window,
                     g_settings,
                     g_showTextEditor,
-                    g_defaultOutputDirectory);
+                    g_defaultOutputDirectory,
+                    g_sapiRateAdjustment);
                 if (result == IDOK) {
                     std::wstring preferenceError;
                     const bool preferencesSaved =
@@ -1450,7 +1455,9 @@ LRESULT CALLBACK mainWindowProcedure(
                         L", " + channelName(g_settings.outputChannels) +
                         L", " + std::to_wstring(g_settings.outputSampleRateHz) +
                         L" Hz, " + std::to_wstring(g_settings.targetBitrateBps) +
-                        L" bits per second. Default output folder: " +
+                        L" bits per second. SAPI speaking rate: " +
+                        std::to_wstring(g_sapiRateAdjustment) +
+                        L" (0 is normal). Default output folder: " +
                         (g_defaultOutputDirectory.empty()
                             ? std::wstring(L"not set; choose a location for each single conversion")
                             : g_defaultOutputDirectory) +

@@ -263,3 +263,12 @@ These are references for investigation, not dependencies and not code to copy:
 ---
 
 **Current implementation priority:** Milestone 0 foundation, followed by Milestone 1 MP3. Opus is next. AI/model-based voices remain explicitly future work.
+
+
+## Speaking-rate control
+
+- Add a labelled SAPI speaking-rate slider to File > Options using the documented -10 to +10 SAPI rate scale, with 0 as the normal setting.
+- Persist the selected rate with the rest of the Windows user preferences.
+- Pass the value through both MP3 and Opus conversion pipelines and apply it with `ISpVoice::SetRate` before synthesis.
+- The effective speech rate is voice/engine dependent; do not promise a particular words-per-minute multiplier.
+- Keep the provider-neutral API speed control separate. OpenAI-compatible services use a speed multiplier only when their selected speech model declares support for it.

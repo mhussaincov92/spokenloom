@@ -13,6 +13,7 @@ INT_PTR showOptionsDialog(
     HWND owner,
     audio::EncoderSettings& settings,
     bool& showTextEditor,
-    std::wstring& defaultOutputDirectory);
+    std::wstring& defaultOutputDirectory,
+    int& sapiRateAdjustment);
 
 } // namespace spokenloom::app

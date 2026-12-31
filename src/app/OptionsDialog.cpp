@@ -3,6 +3,7 @@
 #include "resource.h"
 
 #include <shlobj.h>
+#include <commctrl.h>
 
 #include <algorithm>
 #include <filesystem>
@@ -15,6 +16,7 @@ struct OptionsDialogContext {
     audio::EncoderSettings* settings;
     bool* showTextEditor;
     std::wstring* defaultOutputDirectory;
+    int* sapiRateAdjustment;
 };
 
 INT_PTR CALLBACK optionsDialogProcedure(
@@ -36,7 +38,8 @@ INT_PTR CALLBACK optionsDialogProcedure(
 
         if (context == nullptr || context->settings == nullptr ||
             context->showTextEditor == nullptr ||
-            context->defaultOutputDirectory == nullptr) {
+            context->defaultOutputDirectory == nullptr ||
+            context->sapiRateAdjustment == nullptr) {
             return FALSE;
         }
 
@@ -75,6 +78,29 @@ INT_PTR CALLBACK optionsDialogProcedure(
             IDC_DEFAULT_OUTPUT_DIRECTORY,
             context->defaultOutputDirectory->c_str());
 
+        const HWND rateSlider = GetDlgItem(dialog, IDC_SAPI_RATE_SLIDER);
+        if (rateSlider == nullptr) {
+            return FALSE;
+        }
+        SendMessageW(
+            rateSlider,
+            TBM_SETRANGE,
+            TRUE,
+            MAKELPARAM(-10, 10));
+        SendMessageW(rateSlider, TBM_SETTICFREQ, 2, 0);
+        SendMessageW(rateSlider, TBM_SETPAGESIZE, 0, 2);
+        const int initialRate = spokenloom::speech::clampSapiRateAdjustment(
+            *context->sapiRateAdjustment);
+        SendMessageW(rateSlider, TBM_SETPOS, TRUE, initialRate);
+        const std::wstring initialRateText =
+            std::to_wstring(initialRate) +
+            (initialRate == 0 ? L" (normal)" :
+                initialRate < 0 ? L" (slower)" : L" (faster)");
+        SetDlgItemTextW(
+            dialog,
+            IDC_SAPI_RATE_VALUE,
+            initialRateText.c_str());
+
         CheckDlgButton(
             dialog,
             IDC_SHOW_TEXT_EDITOR,
@@ -82,6 +108,20 @@ INT_PTR CALLBACK optionsDialogProcedure(
 
         return TRUE;
     }
+
+    case WM_HSCROLL:
+        if (reinterpret_cast<HWND>(lParam) ==
+            GetDlgItem(dialog, IDC_SAPI_RATE_SLIDER)) {
+            const int rate = static_cast<int>(SendDlgItemMessageW(
+                dialog, IDC_SAPI_RATE_SLIDER, TBM_GETPOS, 0, 0));
+            const std::wstring rateText =
+                std::to_wstring(rate) +
+                (rate == 0 ? L" (normal)" :
+                    rate < 0 ? L" (slower)" : L" (faster)");
+            SetDlgItemTextW(dialog, IDC_SAPI_RATE_VALUE, rateText.c_str());
+            return TRUE;
+        }
+        break;
 
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
@@ -110,7 +150,8 @@ INT_PTR CALLBACK optionsDialogProcedure(
         case IDOK: {
             if (context == nullptr || context->settings == nullptr ||
                 context->showTextEditor == nullptr ||
-                context->defaultOutputDirectory == nullptr) {
+                context->defaultOutputDirectory == nullptr ||
+            context->sapiRateAdjustment == nullptr) {
                 EndDialog(dialog, IDCANCEL);
                 return TRUE;
             }
@@ -269,6 +310,11 @@ INT_PTR CALLBACK optionsDialogProcedure(
             *context->showTextEditor =
                 IsDlgButtonChecked(dialog, IDC_SHOW_TEXT_EDITOR) == BST_CHECKED;
 
+            *context->sapiRateAdjustment =
+                spokenloom::speech::clampSapiRateAdjustment(
+                    static_cast<int>(SendDlgItemMessageW(
+                        dialog, IDC_SAPI_RATE_SLIDER, TBM_GETPOS, 0, 0)));
+
             EndDialog(dialog, IDOK);
             return TRUE;
         }
@@ -297,9 +343,14 @@ INT_PTR showOptionsDialog(
     HWND owner,
     audio::EncoderSettings& settings,
     bool& showTextEditor,
-    std::wstring& defaultOutputDirectory) {
+    std::wstring& defaultOutputDirectory,
+    int& sapiRateAdjustment) {
 
-    OptionsDialogContext context{&settings, &showTextEditor, &defaultOutputDirectory};
+    OptionsDialogContext context{
+        &settings,
+        &showTextEditor,
+        &defaultOutputDirectory,
+        &sapiRateAdjustment};
 
     return DialogBoxParamW(
         instance,
