@@ -409,6 +409,82 @@ void inspectInstalledMp3Transform() {
     MFShutdown();
 }
 
+bool runProductMp3Case(
+    std::uint32_t sampleRate,
+    spokenloom::audio::ChannelLayout channels,
+    std::uint32_t bitrate,
+    const std::filesystem::path& destination) {
+
+    using namespace spokenloom::audio;
+
+    EncoderSettings settings;
+    settings.outputSampleRateHz = sampleRate;
+    settings.outputChannels = channels;
+    settings.targetBitrateBps = bitrate;
+
+    const std::size_t channelCount =
+        channels == ChannelLayout::Stereo ? 2U : 1U;
+    const std::size_t frames = static_cast<std::size_t>(sampleRate) / 4U;
+    std::vector<std::int16_t> samples(frames * channelCount, 0);
+
+    Mp3Encoder encoder;
+    std::string error;
+    if (!encoder.begin(destination, settings, error)) {
+        std::wcerr << L"MP3 " << sampleRate << L" Hz / "
+                   << bitrate << L" bps begin failed: "
+                   << std::wstring(error.begin(), error.end()) << L"\n";
+        return false;
+    }
+
+    if (!encoder.writePcm16(samples, error) || !encoder.finish(error)) {
+        std::wcerr << L"MP3 " << sampleRate << L" Hz / "
+                   << bitrate << L" bps write/finalise failed: "
+                   << std::wstring(error.begin(), error.end()) << L"\n";
+        encoder.abort();
+        return false;
+    }
+
+    std::error_code ignored;
+    const auto size = std::filesystem::file_size(destination, ignored);
+    std::filesystem::remove(destination, ignored);
+    if (ignored || size == 0) {
+        std::wcerr << L"MP3 test output was empty or could not be inspected.\n";
+        return false;
+    }
+
+    std::wcout << L"PASS: product MP3 path " << sampleRate << L" Hz, "
+               << (channelCount == 1 ? L"mono" : L"stereo")
+               << L", " << bitrate << L" bps; " << size << L" bytes.\n";
+    return true;
+}
+
+bool runRejectedMp3Bitrate(
+    const std::filesystem::path& destination) {
+
+    using namespace spokenloom::audio;
+
+    EncoderSettings settings;
+    settings.outputSampleRateHz = 48'000;
+    settings.outputChannels = ChannelLayout::Mono;
+    settings.targetBitrateBps = 137'000;
+
+    Mp3Encoder encoder;
+    std::string error;
+    const bool accepted = encoder.begin(destination, settings, error);
+    encoder.abort();
+
+    std::error_code ignored;
+    const bool fileExists = std::filesystem::exists(destination, ignored);
+    if (accepted || fileExists || error.empty()) {
+        std::wcerr << L"MP3 encoder accepted a non-standard bitrate or left a partial file.\n";
+        std::filesystem::remove(destination, ignored);
+        return false;
+    }
+
+    std::wcout << L"PASS: unsupported 137000 bps MP3 request rejected without a partial file.\n";
+    return true;
+}
+
 } // namespace
 
 int wmain() {
@@ -431,42 +507,27 @@ int wmain() {
         MFShutdown();
     }
 
-    bool productPathSucceeded = false;
-    {
-        spokenloom::audio::EncoderSettings settings{};
-        settings.outputChannels = spokenloom::audio::ChannelLayout::Mono;
-        settings.outputSampleRateHz = 48'000;
-        settings.targetBitrateBps = 128'000;
-
-        const auto destination =
-            std::filesystem::temp_directory_path() /
-            L"Spokenloom-Mp3RuntimeProbe.mp3";
-
-        spokenloom::audio::Mp3Encoder encoder;
-        std::string error;
-        if (!encoder.begin(destination, settings, error)) {
-            std::wcout << L"\nPRODUCT Mp3Encoder::begin FAILED: "
-                       << std::wstring(error.begin(), error.end()) << L"\n";
-        } else {
-            std::vector<std::int16_t> silence(9'600, 0);
-            if (!encoder.writePcm16(silence, error)) {
-                std::wcout << L"\nPRODUCT writePcm16 FAILED: "
-                           << std::wstring(error.begin(), error.end()) << L"\n";
-                encoder.abort();
-            } else if (!encoder.finish(error)) {
-                std::wcout << L"\nPRODUCT finish FAILED: "
-                           << std::wstring(error.begin(), error.end()) << L"\n";
-                encoder.abort();
-            } else {
-                const auto size = std::filesystem::file_size(destination);
-                std::wcout << L"\nPRODUCT MP3 smoke test PASSED; bytes written: "
-                           << size << L"\n";
-                productPathSucceeded = size > 0;
-                std::error_code ignored;
-                std::filesystem::remove(destination, ignored);
-            }
-        }
-    }
+    const auto directory = std::filesystem::temp_directory_path();
+    bool productPathSucceeded = runProductMp3Case(
+        48'000,
+        spokenloom::audio::ChannelLayout::Mono,
+        128'000,
+        directory / L"Spokenloom-Mp3-48k-Mono-128k-Probe.mp3");
+    productPathSucceeded = runProductMp3Case(
+        44'100,
+        spokenloom::audio::ChannelLayout::Stereo,
+        320'000,
+        directory / L"Spokenloom-Mp3-44k-Stereo-320k-Probe.mp3") &&
+        productPathSucceeded;
+    productPathSucceeded = runProductMp3Case(
+        32'000,
+        spokenloom::audio::ChannelLayout::Mono,
+        64'000,
+        directory / L"Spokenloom-Mp3-32k-Mono-64k-Probe.mp3") &&
+        productPathSucceeded;
+    productPathSucceeded = runRejectedMp3Bitrate(
+        directory / L"Spokenloom-Mp3-Invalid-Bitrate-Probe.mp3") &&
+        productPathSucceeded;
 
     inspectInstalledMp3Transform();
 
