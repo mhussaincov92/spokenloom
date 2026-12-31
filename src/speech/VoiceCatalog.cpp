@@ -25,8 +25,8 @@ std::wstring takeCoTaskString(LPWSTR value) {
     return result;
 }
 
-std::wstring genderName(Windows::Media::SpeechSynthesis::VoiceGender gender) {
-    using Windows::Media::SpeechSynthesis::VoiceGender;
+std::wstring genderName(winrt::Windows::Media::SpeechSynthesis::VoiceGender gender) {
+    using winrt::Windows::Media::SpeechSynthesis::VoiceGender;
 
     switch (gender) {
     case VoiceGender::Female:
@@ -103,7 +103,7 @@ std::vector<SpeechVoiceInfo> enumerateOneCoreVoices(std::wstring& error) {
 
     try {
         const auto installedVoices =
-            Windows::Media::SpeechSynthesis::SpeechSynthesizer::AllVoices();
+            winrt::Windows::Media::SpeechSynthesis::SpeechSynthesizer::AllVoices();
 
         voices.reserve(installedVoices.Size());
 
