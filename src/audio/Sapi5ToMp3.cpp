@@ -36,8 +36,8 @@ public:
 
         const auto started = std::chrono::steady_clock::now();
         const bool result = encoder_.writePcm16(samples, error_);
-        encoderWriteDuration_ +=
-            std::chrono::steady_clock::now() - started;
+        encoderWriteDuration_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
+            std::chrono::steady_clock::now() - started);
         return result;
     }
 
@@ -88,8 +88,8 @@ bool createSapi5Mp3(
 
     const auto generationStarted = std::chrono::steady_clock::now();
     const bool generated = provider.generate(text, request, sink, stopToken, error);
-    const auto providerElapsed =
-        std::chrono::steady_clock::now() - generationStarted;
+    const auto providerElapsed = std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now() - generationStarted);
     if (metrics != nullptr) {
         metrics->encoderWrite = sink.encoderWriteDuration();
         metrics->speechAndPcmPreparation =
@@ -125,7 +125,8 @@ bool createSapi5Mp3(
     const bool finalised = encoder.finish(error);
     if (metrics != nullptr) {
         metrics->encoderFinalisation =
-            std::chrono::steady_clock::now() - finalisationStarted;
+            std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::steady_clock::now() - finalisationStarted);
     }
     if (!finalised) {
         encoder.abort();
