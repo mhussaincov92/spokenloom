@@ -15,6 +15,7 @@
 #define IDC_OUTPUT_BITRATE          1105
 #define IDC_BITRATE_HELP            1106
 #define IDC_SHOW_TEXT_EDITOR        1107
+#define IDC_OUTPUT_FORMAT           1108
 
 #define IDC_SPEECH_VOICE_LABEL      1201
 #define IDC_SPEECH_VOICE_COMBO      1202
