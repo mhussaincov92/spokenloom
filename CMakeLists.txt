@@ -155,6 +155,7 @@ add_executable(Spokenloom WIN32
     src/app/ThirdPartyNoticesDialog.cpp
     src/app/LiveRegionAnnouncer.cpp
     src/speech/OpenAiCompatibleRequest.cpp
+    src/speech/OpenAiCompatibleSpeechProvider.cpp
     src/speech/VoiceCatalog.cpp
     src/speech/Sapi5SpeechProvider.cpp
     src/audio/Mp3Encoder.cpp
@@ -277,6 +278,7 @@ endif()
 add_executable(SpokenloomOpenAiCompatibleRuntimeProbe
     tests/OpenAiCompatibleRuntimeProbe.cpp
     src/speech/OpenAiCompatibleRequest.cpp
+    src/speech/OpenAiCompatibleSpeechProvider.cpp
 )
 target_include_directories(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
@@ -288,7 +290,15 @@ target_compile_definitions(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
     WIN32_LEAN_AND_MEAN
     NOMINMAX
 )
-target_link_libraries(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE winhttp)
+target_link_libraries(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
+    winhttp
+    mf
+    mfplat
+    mfreadwrite
+    mfuuid
+    ole32
+    ws2_32
+)
 if(MSVC)
     target_compile_options(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc

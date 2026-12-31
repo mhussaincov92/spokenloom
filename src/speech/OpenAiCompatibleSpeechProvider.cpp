@@ -13,7 +13,6 @@
 #include <cstring>
 #include <limits>
 #include <memory>
-#include <mutex>
 #include <stop_token>
 #include <string>
 #include <utility>
@@ -30,9 +29,7 @@ constexpr std::size_t kMaximumWavResponseBytes = 64U * 1024U * 1024U;
 constexpr std::size_t kTextChunkLimit = 3500U;
 
 std::string wideToUtf8(std::wstring_view value) {
-    if (value.empty()) {
-        return {};
-    }
+    if (value.empty()) return {};
     if (value.size() >
         static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
         return {};
@@ -40,36 +37,21 @@ std::string wideToUtf8(std::wstring_view value) {
 
     const int inputLength = static_cast<int>(value.size());
     const int required = WideCharToMultiByte(
-        CP_UTF8,
-        WC_ERR_INVALID_CHARS,
-        value.data(),
-        inputLength,
-        nullptr,
-        0,
-        nullptr,
-        nullptr);
-    if (required <= 0) {
-        return {};
-    }
+        CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), inputLength,
+        nullptr, 0, nullptr, nullptr);
+    if (required <= 0) return {};
 
     std::string output(static_cast<std::size_t>(required), '\0');
     if (WideCharToMultiByte(
-            CP_UTF8,
-            WC_ERR_INVALID_CHARS,
-            value.data(),
-            inputLength,
-            output.data(),
-            required,
-            nullptr,
-            nullptr) != required) {
+            CP_UTF8, WC_ERR_INVALID_CHARS, value.data(), inputLength,
+            output.data(), required, nullptr, nullptr) != required) {
         return {};
     }
     return output;
 }
 
 std::string hresultMessage(const char* operation, HRESULT result) {
-    return std::string(operation) +
-        " failed (HRESULT " +
+    return std::string(operation) + " failed (HRESULT " +
         std::to_string(static_cast<unsigned long>(result)) + ").";
 }
 
@@ -87,30 +69,24 @@ bool chunkBoundaryCharacter(wchar_t c) {
 std::size_t nextTextChunkEnd(std::wstring_view text, std::size_t start) {
     const std::size_t maximumEnd =
         (std::min)(text.size(), start + kTextChunkLimit);
-    if (maximumEnd == text.size()) {
-        return maximumEnd;
-    }
+    if (maximumEnd == text.size()) return maximumEnd;
 
     const std::size_t preferredMinimum = start + 2200U;
     for (std::size_t at = maximumEnd; at > preferredMinimum; --at) {
         if (chunkBoundaryCharacter(text[at - 1U])) {
             std::size_t end = at;
-            // Keep punctuation with its preceding words, but leave whitespace
-            // in the next chunk so that the original text is not discarded.
-            if (end > start && (text[end - 1U] == L' ' ||
-                                text[end - 1U] == L'\t' ||
-                                text[end - 1U] == L'\r' ||
-                                text[end - 1U] == L'\n')) {
+            if (end > start &&
+                (text[end - 1U] == L' ' ||
+                 text[end - 1U] == L'\t' ||
+                 text[end - 1U] == L'\r' ||
+                 text[end - 1U] == L'\n')) {
                 --end;
             }
-            if (end > start) {
-                return end;
-            }
+            if (end > start) return end;
         }
     }
 
     std::size_t end = maximumEnd;
-    // Do not split a UTF-16 surrogate pair across two provider requests.
     if (end > start && end < text.size() &&
         text[end - 1U] >= 0xD800 && text[end - 1U] <= 0xDBFF &&
         text[end] >= 0xDC00 && text[end] <= 0xDFFF) {
@@ -123,18 +99,17 @@ class UniqueWinHttpHandle final {
 public:
     explicit UniqueWinHttpHandle(HINTERNET handle = nullptr) noexcept
         : handle_(handle) {}
-    ~UniqueWinHttpHandle() {
-        reset();
-    }
+    ~UniqueWinHttpHandle() { reset(); }
     UniqueWinHttpHandle(const UniqueWinHttpHandle&) = delete;
     UniqueWinHttpHandle& operator=(const UniqueWinHttpHandle&) = delete;
-    [[nodiscard]] HINTERNET get() const noexcept {
-        return handle_;
+    [[nodiscard]] HINTERNET get() const noexcept { return handle_; }
+    [[nodiscard]] HINTERNET release() noexcept {
+        HINTERNET result = handle_;
+        handle_ = nullptr;
+        return result;
     }
     void reset(HINTERNET handle = nullptr) noexcept {
-        if (handle_ != nullptr) {
-            WinHttpCloseHandle(handle_);
-        }
+        if (handle_ != nullptr) WinHttpCloseHandle(handle_);
         handle_ = handle;
     }
 private:
@@ -145,20 +120,15 @@ class CancelableRequestHandle final {
 public:
     explicit CancelableRequestHandle(HINTERNET handle) noexcept
         : handle_(handle) {}
-    ~CancelableRequestHandle() {
-        close();
-    }
+    ~CancelableRequestHandle() { close(); }
     CancelableRequestHandle(const CancelableRequestHandle&) = delete;
     CancelableRequestHandle& operator=(const CancelableRequestHandle&) = delete;
-
     [[nodiscard]] HINTERNET get() const noexcept {
         return handle_.load(std::memory_order_acquire);
     }
     void close() noexcept {
         HINTERNET handle = handle_.exchange(nullptr, std::memory_order_acq_rel);
-        if (handle != nullptr) {
-            WinHttpCloseHandle(handle);
-        }
+        if (handle != nullptr) WinHttpCloseHandle(handle);
     }
 private:
     std::atomic<HINTERNET> handle_{nullptr};
@@ -167,18 +137,14 @@ private:
 struct MediaFoundationSession final {
     HRESULT result{MFStartup(MF_VERSION, MFSTARTUP_FULL)};
     ~MediaFoundationSession() {
-        if (SUCCEEDED(result)) {
-            MFShutdown();
-        }
+        if (SUCCEEDED(result)) MFShutdown();
     }
 };
 
 struct ComApartmentSession final {
     HRESULT result{CoInitializeEx(nullptr, COINIT_MULTITHREADED)};
     ~ComApartmentSession() {
-        if (SUCCEEDED(result)) {
-            CoUninitialize();
-        }
+        if (SUCCEEDED(result)) CoUninitialize();
     }
 };
 
@@ -203,11 +169,9 @@ bool streamWavAsPcm16(
         return false;
     }
 
-    MediaFoundationSession mediaFoundation;
-    if (FAILED(mediaFoundation.result)) {
-        error = hresultMessage(
-            "Starting Media Foundation for WAV conversion",
-            mediaFoundation.result);
+    MediaFoundationSession mf;
+    if (FAILED(mf.result)) {
+        error = hresultMessage("Starting Media Foundation for WAV conversion", mf.result);
         return false;
     }
 
@@ -230,9 +194,7 @@ bool streamWavAsPcm16(
 
     ComPtr<IStream> stream;
     HRESULT result = CreateStreamOnHGlobal(
-        globalMemory,
-        TRUE,
-        stream.GetAddressOf());
+        globalMemory, TRUE, stream.GetAddressOf());
     if (FAILED(result)) {
         GlobalFree(globalMemory);
         error = hresultMessage("Creating the in-memory WAV stream", result);
@@ -241,8 +203,7 @@ bool streamWavAsPcm16(
 
     ComPtr<IMFByteStream> byteStream;
     result = MFCreateMFByteStreamOnStreamEx(
-        stream.Get(),
-        byteStream.GetAddressOf());
+        stream.Get(), byteStream.GetAddressOf());
     if (FAILED(result)) {
         error = hresultMessage("Opening the in-memory WAV byte stream", result);
         return false;
@@ -250,22 +211,17 @@ bool streamWavAsPcm16(
 
     ComPtr<IMFSourceReader> reader;
     result = MFCreateSourceReaderFromByteStream(
-        byteStream.Get(),
-        nullptr,
-        reader.GetAddressOf());
+        byteStream.Get(), nullptr, reader.GetAddressOf());
     if (FAILED(result)) {
         error = hresultMessage("Opening the returned WAV audio", result);
         return false;
     }
 
     result = reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
-    if (FAILED(result)) {
-        error = hresultMessage("Selecting the WAV audio stream", result);
-        return false;
+    if (SUCCEEDED(result)) {
+        result = reader->SetStreamSelection(
+            MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE);
     }
-    result = reader->SetStreamSelection(
-        MF_SOURCE_READER_FIRST_AUDIO_STREAM,
-        TRUE);
     if (FAILED(result)) {
         error = hresultMessage("Selecting the WAV audio stream", result);
         return false;
@@ -273,48 +229,20 @@ bool streamWavAsPcm16(
 
     ComPtr<IMFMediaType> outputType;
     result = MFCreateMediaType(outputType.GetAddressOf());
-    if (SUCCEEDED(result)) {
-        result = outputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
-    }
-    if (SUCCEEDED(result)) {
-        result = outputType->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
-    }
+    if (SUCCEEDED(result)) result = outputType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
+    if (SUCCEEDED(result)) result = outputType->SetGUID(MF_MT_SUBTYPE, MFAudioFormat_PCM);
 
     const UINT32 channels = targetFormat.channelCount();
     const UINT32 sampleRate = targetFormat.sampleRateHz;
     constexpr UINT32 bitsPerSample = 16U;
-    const UINT32 blockAlignment = channels * (bitsPerSample / 8U);
+    const UINT32 blockAlignment = channels * 2U;
 
-    if (SUCCEEDED(result)) {
-        result = outputType->SetUINT32(
-            MF_MT_AUDIO_NUM_CHANNELS,
-            channels);
-    }
-    if (SUCCEEDED(result)) {
-        result = outputType->SetUINT32(
-            MF_MT_AUDIO_SAMPLES_PER_SECOND,
-            sampleRate);
-    }
-    if (SUCCEEDED(result)) {
-        result = outputType->SetUINT32(
-            MF_MT_AUDIO_BITS_PER_SAMPLE,
-            bitsPerSample);
-    }
-    if (SUCCEEDED(result)) {
-        result = outputType->SetUINT32(
-            MF_MT_AUDIO_BLOCK_ALIGNMENT,
-            blockAlignment);
-    }
-    if (SUCCEEDED(result)) {
-        result = outputType->SetUINT32(
-            MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
-            sampleRate * blockAlignment);
-    }
-    if (SUCCEEDED(result)) {
-        result = outputType->SetUINT32(
-            MF_MT_ALL_SAMPLES_INDEPENDENT,
-            TRUE);
-    }
+    if (SUCCEEDED(result)) result = outputType->SetUINT32(MF_MT_AUDIO_NUM_CHANNELS, channels);
+    if (SUCCEEDED(result)) result = outputType->SetUINT32(MF_MT_AUDIO_SAMPLES_PER_SECOND, sampleRate);
+    if (SUCCEEDED(result)) result = outputType->SetUINT32(MF_MT_AUDIO_BITS_PER_SAMPLE, bitsPerSample);
+    if (SUCCEEDED(result)) result = outputType->SetUINT32(MF_MT_AUDIO_BLOCK_ALIGNMENT, blockAlignment);
+    if (SUCCEEDED(result)) result = outputType->SetUINT32(MF_MT_AUDIO_AVG_BYTES_PER_SECOND, sampleRate * blockAlignment);
+    if (SUCCEEDED(result)) result = outputType->SetUINT32(MF_MT_ALL_SAMPLES_INDEPENDENT, TRUE);
     if (FAILED(result)) {
         error = hresultMessage("Preparing the output PCM format", result);
         return false;
@@ -354,13 +282,8 @@ bool streamWavAsPcm16(
             error = hresultMessage("Decoding the speech service WAV audio", result);
             return false;
         }
-
-        if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0U) {
-            break;
-        }
-        if (sample == nullptr) {
-            continue;
-        }
+        if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0U) break;
+        if (sample == nullptr) continue;
 
         ComPtr<IMFMediaBuffer> buffer;
         result = sample->ConvertToContiguousBuffer(buffer.GetAddressOf());
@@ -379,8 +302,9 @@ bool streamWavAsPcm16(
         }
 
         bool delivered = true;
-        if (currentLength % blockAlignment != 0U) {
-            error = "The WAV decoder returned PCM samples with an invalid block alignment.";
+        if (currentLength % blockAlignment != 0U ||
+            currentLength % sizeof(std::int16_t) != 0U) {
+            error = "The WAV decoder returned PCM samples with invalid block alignment.";
             delivered = false;
         } else if (currentLength != 0U) {
             std::vector<std::int16_t> samples(
@@ -395,9 +319,7 @@ bool streamWavAsPcm16(
             return false;
         }
         if (!delivered) {
-            if (error.empty()) {
-                error = "The audio output encoder stopped accepting samples.";
-            }
+            if (error.empty()) error = "The audio output encoder stopped accepting samples.";
             return false;
         }
     }
@@ -414,6 +336,7 @@ bool readHttpAudio(
     std::string& error) {
 
     response.clear();
+
     UniqueWinHttpHandle session(WinHttpOpen(
         L"Spokenloom/0.1",
         WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
@@ -424,14 +347,10 @@ bool readHttpAudio(
         error = "Windows could not create an HTTP session for the speech service.";
         return false;
     }
-
     WinHttpSetTimeouts(session.get(), 10'000, 10'000, 30'000, 120'000);
 
     UniqueWinHttpHandle connection(WinHttpConnect(
-        session.get(),
-        endpoint.host.c_str(),
-        endpoint.port,
-        0));
+        session.get(), endpoint.host.c_str(), endpoint.port, 0));
     if (connection.get() == nullptr) {
         error = "Windows could not connect to the configured speech service.";
         return false;
@@ -455,8 +374,8 @@ bool readHttpAudio(
             error = "The speech API key contains an unsupported character.";
             return false;
         }
-        const std::wstring authHeader = L"Authorization: Bearer " +
-            apiKey + L"\r\n";
+        const std::wstring authHeader =
+            L"Authorization: Bearer " + apiKey + L"\r\n";
         if (!WinHttpAddRequestHeaders(
                 request.get(),
                 authHeader.c_str(),
@@ -477,26 +396,26 @@ bool readHttpAudio(
         error = "Windows could not prepare the speech request headers.";
         return false;
     }
-
-    if (body.size() > static_cast<std::size_t>((std::numeric_limits<DWORD>::max)())) {
+    if (body.size() >
+        static_cast<std::size_t>((std::numeric_limits<DWORD>::max)())) {
         error = "The speech request is too large.";
         return false;
     }
 
-    auto requestState = std::make_shared<CancelableRequestHandle>(request.get());
-    request.reset();
-    std::stop_callback cancelRequest(stopToken, [requestState]() {
+    auto requestState =
+        std::make_shared<CancelableRequestHandle>(request.release());
+    std::stop_callback cancellation(stopToken, [requestState]() {
         requestState->close();
     });
 
-    HINTERNET requestHandle = requestState->get();
-    if (requestHandle == nullptr) {
+    HINTERNET handle = requestState->get();
+    if (handle == nullptr) {
         error = "Conversion cancelled.";
         return false;
     }
 
     if (!WinHttpSendRequest(
-            requestHandle,
+            handle,
             WINHTTP_NO_ADDITIONAL_HEADERS,
             0,
             const_cast<char*>(body.data()),
@@ -510,12 +429,12 @@ bool readHttpAudio(
         return false;
     }
 
-    requestHandle = requestState->get();
-    if (requestHandle == nullptr) {
+    handle = requestState->get();
+    if (handle == nullptr) {
         error = "Conversion cancelled.";
         return false;
     }
-    if (!WinHttpReceiveResponse(requestHandle, nullptr)) {
+    if (!WinHttpReceiveResponse(handle, nullptr)) {
         error = stopToken.stop_requested()
             ? "Conversion cancelled."
             : "The speech service response could not be received. Windows error " +
@@ -526,7 +445,7 @@ bool readHttpAudio(
     DWORD statusCode = 0;
     DWORD statusSize = sizeof(statusCode);
     if (!WinHttpQueryHeaders(
-            requestHandle,
+            handle,
             WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
             WINHTTP_HEADER_NAME_BY_INDEX,
             &statusCode,
@@ -535,10 +454,10 @@ bool readHttpAudio(
         error = "Windows could not read the speech service HTTP status.";
         return false;
     }
-
     if (statusCode < 200U || statusCode >= 300U) {
         error = "The speech service returned HTTP status " +
-            std::to_string(statusCode) + ". Check the endpoint, model, voice, and API key.";
+            std::to_string(statusCode) +
+            ". Check the endpoint, model, voice, and API key.";
         return false;
     }
 
@@ -547,24 +466,21 @@ bool readHttpAudio(
             error = "Conversion cancelled.";
             return false;
         }
-
-        requestHandle = requestState->get();
-        if (requestHandle == nullptr) {
+        handle = requestState->get();
+        if (handle == nullptr) {
             error = "Conversion cancelled.";
             return false;
         }
 
         DWORD available = 0;
-        if (!WinHttpQueryDataAvailable(requestHandle, &available)) {
+        if (!WinHttpQueryDataAvailable(handle, &available)) {
             error = stopToken.stop_requested()
                 ? "Conversion cancelled."
                 : "The speech response could not be read. Windows error " +
                     std::to_string(GetLastError()) + ".";
             return false;
         }
-        if (available == 0U) {
-            break;
-        }
+        if (available == 0U) break;
 
         if (available > kMaximumWavResponseBytes - response.size()) {
             error = "The speech service response exceeds Spokenloom's 64 MiB safety limit per text segment.";
@@ -575,7 +491,7 @@ bool readHttpAudio(
         response.resize(oldSize + available);
         DWORD received = 0;
         if (!WinHttpReadData(
-                requestHandle,
+                handle,
                 response.data() + oldSize,
                 available,
                 &received)) {
@@ -587,9 +503,7 @@ bool readHttpAudio(
             return false;
         }
         response.resize(oldSize + received);
-        if (received == 0U) {
-            break;
-        }
+        if (received == 0U) break;
     }
 
     if (stopToken.stop_requested()) {
@@ -667,10 +581,16 @@ bool OpenAiCompatibleSpeechProvider::generate(
         return false;
     }
 
+    const std::wstring hostLower = [&]() {
+        std::wstring value = endpoint.host;
+        std::transform(value.begin(), value.end(), value.begin(),
+            [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+        return value;
+    }();
     const bool localEndpoint =
-        endpoint.host == L"localhost" ||
-        endpoint.host == L"127.0.0.1" ||
-        endpoint.host == L"::1";
+        hostLower == L"localhost" ||
+        hostLower == L"127.0.0.1" ||
+        hostLower == L"::1";
     if (!localEndpoint && apiKey_.empty()) {
         error =
             "A remote speech service requires an API key. "
@@ -684,7 +604,6 @@ bool OpenAiCompatibleSpeechProvider::generate(
         error = "The selected output format is not supported by the speech provider.";
         return false;
     }
-
     if (!sink.onAudioFormat(request.outputFormat)) {
         error = "The audio output pipeline rejected the requested PCM format.";
         return false;
@@ -706,22 +625,14 @@ bool OpenAiCompatibleSpeechProvider::generate(
         const std::wstring_view chunk = text.substr(start, end - start);
         std::string body;
         if (!buildOpenAiCompatibleSpeechRequest(
-                settings_,
-                chunk,
-                body,
-                endpointError)) {
+                settings_, chunk, body, endpointError)) {
             error = wideToUtf8(endpointError);
             return false;
         }
 
         std::vector<unsigned char> wavResponse;
         if (!readHttpAudio(
-                endpoint,
-                body,
-                apiKey_,
-                stopToken,
-                wavResponse,
-                error)) {
+                endpoint, body, apiKey_, stopToken, wavResponse, error)) {
             return false;
         }
 
@@ -731,9 +642,7 @@ bool OpenAiCompatibleSpeechProvider::generate(
                 sink,
                 stopToken,
                 error)) {
-            if (stopToken.stop_requested()) {
-                error = "Conversion cancelled.";
-            }
+            if (stopToken.stop_requested()) error = "Conversion cancelled.";
             return false;
         }
 

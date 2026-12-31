@@ -1,9 +1,388 @@
+#include <winsock2.h>
+#include <ws2tcpip.h>
+#include <windows.h>
+
+#include <algorithm>
+#include <atomic>
+#include <chrono>
+#include <cctype>
+#include <cstdint>
+#include <cstring>
 #include <iostream>
+#include <limits>
 #include <string>
+#include <thread>
+#include <vector>
+
+#include "speech/OpenAiCompatibleSpeechProvider.h"
 
 #include "speech/OpenAiCompatibleRequest.h"
 
 namespace {
+
+
+void putLittleEndian16(std::vector<unsigned char>& bytes, std::size_t offset, std::uint16_t value) {
+    bytes[offset] = static_cast<unsigned char>(value & 0xFFU);
+    bytes[offset + 1U] = static_cast<unsigned char>((value >> 8U) & 0xFFU);
+}
+
+void putLittleEndian32(std::vector<unsigned char>& bytes, std::size_t offset, std::uint32_t value) {
+    bytes[offset] = static_cast<unsigned char>(value & 0xFFU);
+    bytes[offset + 1U] = static_cast<unsigned char>((value >> 8U) & 0xFFU);
+    bytes[offset + 2U] = static_cast<unsigned char>((value >> 16U) & 0xFFU);
+    bytes[offset + 3U] = static_cast<unsigned char>((value >> 24U) & 0xFFU);
+}
+
+std::vector<unsigned char> makeTestWav() {
+    constexpr std::uint32_t sampleRate = 24'000U;
+    constexpr std::uint16_t blockAlignment = 2U;
+    constexpr std::uint32_t sampleCount = 480U;
+    constexpr std::uint32_t dataSize = sampleCount * blockAlignment;
+    std::vector<unsigned char> bytes(44U + dataSize, 0U);
+
+    std::memcpy(bytes.data(), "RIFF", 4U);
+    putLittleEndian32(bytes, 4U, 36U + dataSize);
+    std::memcpy(bytes.data() + 8U, "WAVE", 4U);
+    std::memcpy(bytes.data() + 12U, "fmt ", 4U);
+    putLittleEndian32(bytes, 16U, 16U);
+    putLittleEndian16(bytes, 20U, 1U);
+    putLittleEndian16(bytes, 22U, 1U);
+    putLittleEndian32(bytes, 24U, sampleRate);
+    putLittleEndian32(bytes, 28U, sampleRate * blockAlignment);
+    putLittleEndian16(bytes, 32U, blockAlignment);
+    putLittleEndian16(bytes, 34U, 16U);
+    std::memcpy(bytes.data() + 36U, "data", 4U);
+    putLittleEndian32(bytes, 40U, dataSize);
+
+    for (std::uint32_t index = 0; index < sampleCount; ++index) {
+        const std::int16_t sample =
+            static_cast<std::int16_t>((index % 40U < 20U) ? 5000 : -5000);
+        std::memcpy(
+            bytes.data() + 44U + index * 2U,
+            &sample,
+            sizeof(sample));
+    }
+    return bytes;
+}
+
+bool sendAll(SOCKET socket, const char* data, std::size_t size) {
+    std::size_t offset = 0;
+    while (offset < size) {
+        const int request = static_cast<int>((std::min)(
+            size - offset,
+            static_cast<std::size_t>((std::numeric_limits<int>::max)())));
+        const int sent = send(socket, data + offset, request, 0);
+        if (sent <= 0) return false;
+        offset += static_cast<std::size_t>(sent);
+    }
+    return true;
+}
+
+class FakeSpeechServer final {
+public:
+    explicit FakeSpeechServer(
+        unsigned int responseStatus = 200U,
+        DWORD responseDelayMs = 0U)
+        : responseStatus_(responseStatus),
+          responseDelayMs_(responseDelayMs),
+          wav_(makeTestWav()) {
+
+        listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listener_ == INVALID_SOCKET) return;
+
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = 0;
+        if (bind(listener_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 ||
+            listen(listener_, 1) != 0) {
+            closesocket(listener_);
+            listener_ = INVALID_SOCKET;
+            return;
+        }
+
+        int addressLength = sizeof(address);
+        if (getsockname(
+                listener_,
+                reinterpret_cast<sockaddr*>(&address),
+                &addressLength) != 0) {
+            closesocket(listener_);
+            listener_ = INVALID_SOCKET;
+            return;
+        }
+
+        port_ = ntohs(address.sin_port);
+        worker_ = std::thread([this]() { serveOneRequest(); });
+    }
+
+    ~FakeSpeechServer() {
+        if (listener_ != INVALID_SOCKET) {
+            shutdown(listener_, SD_BOTH);
+            closesocket(listener_);
+            listener_ = INVALID_SOCKET;
+        }
+        if (worker_.joinable()) worker_.join();
+    }
+
+    FakeSpeechServer(const FakeSpeechServer&) = delete;
+    FakeSpeechServer& operator=(const FakeSpeechServer&) = delete;
+
+    [[nodiscard]] bool valid() const noexcept {
+        return listener_ != INVALID_SOCKET && port_ != 0U;
+    }
+    [[nodiscard]] unsigned short port() const noexcept { return port_; }
+    [[nodiscard]] bool receivedRequest() const noexcept { return receivedRequest_.load(); }
+    [[nodiscard]] const std::string& requestBody() const noexcept { return requestBody_; }
+    [[nodiscard]] const std::string& requestPath() const noexcept { return requestPath_; }
+
+private:
+    void serveOneRequest() {
+        SOCKET client = accept(listener_, nullptr, nullptr);
+        if (client == INVALID_SOCKET) return;
+
+        std::string bytes;
+        bytes.reserve(4096U);
+        std::size_t headerEnd = std::string::npos;
+        std::size_t contentLength = 0U;
+        char buffer[4096];
+
+        while (headerEnd == std::string::npos) {
+            const int count = recv(client, buffer, sizeof(buffer), 0);
+            if (count <= 0) {
+                closesocket(client);
+                return;
+            }
+            bytes.append(buffer, static_cast<std::size_t>(count));
+            headerEnd = bytes.find("\r\n\r\n");
+        }
+
+        const std::string headers = bytes.substr(0U, headerEnd);
+        const std::size_t firstSpace = headers.find(' ');
+        const std::size_t secondSpace =
+            firstSpace == std::string::npos
+                ? std::string::npos
+                : headers.find(' ', firstSpace + 1U);
+        if (firstSpace != std::string::npos &&
+            secondSpace != std::string::npos) {
+            requestPath_ = headers.substr(
+                firstSpace + 1U,
+                secondSpace - firstSpace - 1U);
+        }
+
+        std::string lowercaseHeaders = headers;
+        std::transform(
+            lowercaseHeaders.begin(),
+            lowercaseHeaders.end(),
+            lowercaseHeaders.begin(),
+            [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+        const std::size_t lengthAt = lowercaseHeaders.find("content-length:");
+        if (lengthAt != std::string::npos) {
+            const std::size_t valueStart = lengthAt + 15U;
+            const std::size_t lineEnd = lowercaseHeaders.find("\r\n", valueStart);
+            contentLength = static_cast<std::size_t>(std::stoull(
+                lowercaseHeaders.substr(valueStart, lineEnd - valueStart)));
+        }
+
+        const std::size_t bodyStart = headerEnd + 4U;
+        while (bytes.size() - bodyStart < contentLength) {
+            const int count = recv(client, buffer, sizeof(buffer), 0);
+            if (count <= 0) {
+                closesocket(client);
+                return;
+            }
+            bytes.append(buffer, static_cast<std::size_t>(count));
+        }
+
+        requestBody_ = bytes.substr(bodyStart, contentLength);
+        receivedRequest_.store(true);
+
+        if (responseDelayMs_ != 0U) Sleep(responseDelayMs_);
+
+        const std::string statusText =
+            responseStatus_ == 200U ? "200 OK" :
+            responseStatus_ == 401U ? "401 Unauthorized" :
+            "500 Test Failure";
+        const std::string responseBody =
+            responseStatus_ == 200U
+                ? std::string(reinterpret_cast<const char*>(wav_.data()), wav_.size())
+                : "test error";
+        const std::string responseHeaders =
+            "HTTP/1.1 " + statusText + "\r\n" +
+            "Content-Type: audio/wav\r\n" +
+            "Content-Length: " + std::to_string(responseBody.size()) + "\r\n" +
+            "Connection: close\r\n\r\n";
+
+        (void)sendAll(client, responseHeaders.data(), responseHeaders.size());
+        (void)sendAll(client, responseBody.data(), responseBody.size());
+        shutdown(client, SD_BOTH);
+        closesocket(client);
+    }
+
+    SOCKET listener_{INVALID_SOCKET};
+    unsigned short port_{0};
+    unsigned int responseStatus_{200U};
+    DWORD responseDelayMs_{0U};
+    std::vector<unsigned char> wav_;
+    std::thread worker_;
+    std::atomic<bool> receivedRequest_{false};
+    std::string requestBody_;
+    std::string requestPath_;
+};
+
+class CollectingPcmSink final : public spokenloom::speech::IAudioStreamSink {
+public:
+    bool onAudioFormat(const spokenloom::audio::AudioFormat& format) override {
+        format_ = format;
+        formatReceived_ = true;
+        return true;
+    }
+    bool onPcm16(std::span<const std::int16_t> samples) override {
+        samples_.insert(samples_.end(), samples.begin(), samples.end());
+        return true;
+    }
+
+    spokenloom::audio::AudioFormat format_{};
+    bool formatReceived_{false};
+    std::vector<std::int16_t> samples_;
+};
+
+bool runOpenAiCompatibleRuntimeTests() {
+    WSADATA winsock{};
+    if (WSAStartup(MAKEWORD(2, 2), &winsock) != 0) return false;
+
+    bool passed = true;
+    {
+        FakeSpeechServer server;
+        passed = check(
+            server.valid(),
+            "Create a local fake OpenAI-compatible speech endpoint.") && passed;
+
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"bf_george";
+            settings.sendSpeed = true;
+            settings.speed = 0.9;
+
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(
+                settings, L"local-test-key");
+            CollectingPcmSink sink;
+            std::atomic<std::size_t> progressCharacters{0U};
+            spokenloom::speech::SpeechRequest request{
+                {48'000U,
+                 spokenloom::audio::ChannelLayout::Stereo,
+                 spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                [&](std::size_t completed, std::size_t) {
+                    progressCharacters.store(completed);
+                }};
+
+            std::string error;
+            const bool generated = provider.generate(
+                L"Hello from the local fake speech service.",
+                request,
+                sink,
+                std::stop_token{},
+                error);
+
+            passed = check(
+                generated,
+                "The provider downloads and decodes a WAV response.") && passed;
+            passed = check(
+                server.receivedRequest() &&
+                    server.requestPath() == "/v1/audio/speech" &&
+                    server.requestBody().find("\\"model\\":\\"kokoro\\"") != std::string::npos &&
+                    server.requestBody().find("\\"voice\\":\\"bf_george\\"") != std::string::npos &&
+                    server.requestBody().find("\\"speed\\":0.9") != std::string::npos,
+                "The provider sends the expected route and model/voice/speed JSON.") && passed;
+            passed = check(
+                sink.formatReceived_ &&
+                    sink.format_.sampleRateHz == 48'000U &&
+                    sink.format_.channels == spokenloom::audio::ChannelLayout::Stereo &&
+                    !sink.samples_.empty() &&
+                    sink.samples_.size() % 2U == 0U,
+                "Media Foundation converts WAV audio to selected 48 kHz stereo PCM.") && passed;
+            passed = check(
+                progressCharacters.load() > 0U,
+                "Text progress is reported after a rendered segment.") && passed;
+        }
+    }
+
+    {
+        FakeSpeechServer server(401U);
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"af_heart";
+
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Hello.", request, sink, std::stop_token{}, error);
+            passed = check(
+                !generated && error.find("401") != std::string::npos,
+                "HTTP authentication failures return a clear error.") && passed;
+        }
+    }
+
+    {
+        FakeSpeechServer server(200U, 1500U);
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"af_heart";
+
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::stop_source stop;
+            std::string error;
+            std::atomic<bool> generated{true};
+            std::thread worker([&]() {
+                generated.store(provider.generate(
+                    L"Cancel this local request.",
+                    request,
+                    sink,
+                    stop.get_token(),
+                    error));
+            });
+
+            const ULONGLONG deadline = GetTickCount64() + 1000U;
+            while (!server.receivedRequest() && GetTickCount64() < deadline) {
+                Sleep(10);
+            }
+            stop.request_stop();
+            worker.join();
+            passed = check(
+                server.receivedRequest() &&
+                    !generated.load() &&
+                    error == "Conversion cancelled.",
+                "Cancelling a pending HTTP request closes it promptly.") && passed;
+        }
+    }
+
+    WSACleanup();
+    return passed;
+}
 
 bool check(bool passed, const char* message) {
     if (!passed) {
@@ -97,7 +476,9 @@ int main() {
             error),
         "Requests beyond the 4096-character compatibility limit are rejected.") && passed;
 
+    passed = runOpenAiCompatibleRuntimeTests() && passed;
+
     if (!passed) return 1;
-    std::cout << "PASS: OpenAI-compatible request tests succeeded.\n";
+    std::cout << "PASS: OpenAI-compatible speech runtime tests succeeded.\n";
     return 0;
 }
