@@ -3,6 +3,7 @@
 #include <windows.h>
 #include <sapi.h>
 #include <sphelper.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.SpeechSynthesis.h>
 #include <winrt/base.h>
 
