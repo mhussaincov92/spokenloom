@@ -42,6 +42,7 @@ target_link_libraries(Spokenloom PRIVATE
     ole32
     sapi
     windowsapp
+    mf
     mfplat
     mfreadwrite
     mfuuid
@@ -83,6 +84,7 @@ target_compile_definitions(SpokenloomMp3RuntimeProbe PRIVATE
 
 target_link_libraries(SpokenloomMp3RuntimeProbe PRIVATE
     ole32
+    mf
     mfplat
     mfreadwrite
     mfuuid
