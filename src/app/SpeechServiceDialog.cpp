@@ -85,15 +85,15 @@ void updateCredentialStatus(HWND dialog, const std::wstring& baseUrl) {
     const bool keyFound = loaded && !key.empty();
     wipe(key);
 
-    const std::wstring message = !error.empty()
+    const std::wstring statusMessage = !error.empty()
         ? error
         : keyFound
             ? L"A saved API key is available for this endpoint."
             : L"No saved API key is stored for this endpoint.";
     SetDlgItemTextW(
         dialog,
-        IDC_SPEECH_API_KEY_STATUS,
-        message.c_str());
+        IDC_SPEECH_SERVICE_API_KEY_STATUS,
+        statusMessage.c_str());
 }
 
 void showValidationError(HWND dialog, int controlId, const std::wstring& message) {

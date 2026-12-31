@@ -217,10 +217,10 @@ bool streamWavAsPcm16(
         return false;
     }
 
-    result = reader->SetStreamSelection(MF_SOURCE_READER_ALL_STREAMS, FALSE);
+    result = reader->SetStreamSelection(static_cast<DWORD>(MF_SOURCE_READER_ALL_STREAMS), FALSE);
     if (SUCCEEDED(result)) {
         result = reader->SetStreamSelection(
-            MF_SOURCE_READER_FIRST_AUDIO_STREAM, TRUE);
+            static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM), TRUE);
     }
     if (FAILED(result)) {
         error = hresultMessage("Selecting the WAV audio stream", result);
@@ -249,7 +249,7 @@ bool streamWavAsPcm16(
     }
 
     result = reader->SetCurrentMediaType(
-        MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+        static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM),
         nullptr,
         outputType.Get());
     if (FAILED(result)) {
@@ -272,7 +272,7 @@ bool streamWavAsPcm16(
         LONGLONG timestamp = 0;
         ComPtr<IMFSample> sample;
         result = reader->ReadSample(
-            MF_SOURCE_READER_FIRST_AUDIO_STREAM,
+            static_cast<DWORD>(MF_SOURCE_READER_FIRST_AUDIO_STREAM),
             0,
             &streamIndex,
             &flags,
@@ -282,7 +282,7 @@ bool streamWavAsPcm16(
             error = hresultMessage("Decoding the speech service WAV audio", result);
             return false;
         }
-        if ((flags & MF_SOURCE_READERF_ENDOFSTREAM) != 0U) break;
+        if ((flags & static_cast<DWORD>(MF_SOURCE_READERF_ENDOFSTREAM)) != 0U) break;
         if (sample == nullptr) continue;
 
         ComPtr<IMFMediaBuffer> buffer;

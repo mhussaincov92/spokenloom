@@ -34,7 +34,7 @@ bool LiveRegionAnnouncer::attach(HWND statusControl) noexcept {
 
     const HRESULT setResult = properties->SetHwndProp(
         statusControl,
-        OBJID_CLIENT,
+        static_cast<DWORD>(OBJID_CLIENT),
         CHILDID_SELF,
         LiveSetting_Property_GUID,
         liveSetting);

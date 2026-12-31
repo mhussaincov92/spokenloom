@@ -59,7 +59,7 @@ int wmain() {
         L"A deleted API key is no longer returned.") && passed;
 
     if (!passed) {
-        spokenloom::app::deleteSpeechApiKey(testUrl, error);
+        (void)spokenloom::app::deleteSpeechApiKey(testUrl, error);
         return 1;
     }
 
