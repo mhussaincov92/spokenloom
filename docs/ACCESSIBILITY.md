@@ -22,9 +22,9 @@ Run this procedure on a supported Windows machine with NVDA enabled. Repeat it a
 6. Open File > Options. Tab through every control. Names, roles, current values, checkbox state, and validation messages must be announced. Escape or Cancel must leave settings unchanged.
 7. Toggle the editor setting off and accept, including when focus was previously in the text editor. Focus must return to the Speech voice selector. Tab and Shift+Tab must continue to work; the hidden editor must be absent from the focus order. File > Open text must still load the document, and the status control must announce that the document is ready for conversion.
 8. Reopen Options, turn the editor back on, and accept. Focus must again return to Speech voice. The text editor should reappear in the correct Tab order and retain the loaded text.
-9. Start a short conversion, then test the Cancel button. NVDA must announce conversion state, cancellation, and final result. Errors must be exposed through readable text and a standard message box.
-10. Repeat the test after resizing the window. Controls must remain visible, correctly labelled, and keyboard-reachable.
-
+9. Start a short conversion. A visible native progress bar and the label “Conversion progress” must appear. NVDA must receive progress-value change events and readable status announcements at useful milestones. The bar may begin in an indeterminate marquee state while SAPI renders the first segment, then show approximate text-completion progress. It must reach 100 percent only after the MP3 has been finalised.
+10. Test the Cancel button during a longer conversion. NVDA must announce the cancellation state; the bar must stop and show a paused/error state as appropriate. Errors must be exposed through readable text and a standard message box. On success, a standard notification titled “Conversion complete” must announce that the MP3 was saved.
+11. Repeat the test after resizing the window. Controls must remain visible, correctly labelled, and keyboard-reachable.
 ## Required announcement behaviour
 
 - The application and main window have a meaningful title.
@@ -32,6 +32,9 @@ Run this procedure on a supported Windows machine with NVDA enabled. Repeat it a
 - The selected speech voice is distinguishable by provider and voice name. If a SAPI registration omits its Name value, Spokenloom tries the SAPI token description and then shows an explicit registration-token fallback; it must never show the generic text “Unnamed SAPI voice”.
 - Focus must be visible and predictable. The first main-window focus target is the speech-voice selector.
 - Dynamic status text must notify accessibility clients when it changes.
+- The conversion progress control must expose its standard Windows progress-bar role and changing value; its adjacent visible label is “Conversion progress”.
+- Progress status announcements are throttled to useful milestones so NVDA is not flooded with a message for every small text segment.
+- Successful conversion displays a standard Windows information notification titled “Conversion complete”; the notification includes the saved file path.
 - Standard menu mnemonics and dialog keyboard behaviour must work.
 - Hiding the editor must remove it from the accessible focus sequence, not merely cover it visually.
 - Error, completion, cancellation, and validation feedback must be available as text, not colour alone.
