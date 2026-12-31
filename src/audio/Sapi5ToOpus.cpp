@@ -3,7 +3,7 @@
 #include <utility>
 
 #include "OggOpusEncoder.h"
-#include "../speech/IAudioStreamSink.h"
+#include "../speech/ISpeechProvider.h"
 #include "../speech/Sapi5SpeechProvider.h"
 
 namespace spokenloom::audio {
