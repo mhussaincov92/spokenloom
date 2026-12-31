@@ -4,13 +4,13 @@
 #include <mfapi.h>
 #include <mfobjects.h>
 #include <mferror.h>
-#include <ks.h>
-#include <ksmedia.h>
+#include <mmreg.h>
 
 #include <algorithm>
 #include <cstdio>
 #include <cstring>
 #include <limits>
+#include <string>
 #include <vector>
 
 namespace spokenloom::audio {
@@ -27,21 +27,6 @@ std::string hresultText(const char* operation, HRESULT result) {
     return buffer;
 }
 
-bool isMpeg1Rate(std::uint32_t sampleRateHz) {
-    return sampleRateHz == 32'000 ||
-        sampleRateHz == 44'100 ||
-        sampleRateHz == 48'000;
-}
-
-bool isMpeg2Rate(std::uint32_t sampleRateHz) {
-    return sampleRateHz == 8'000 ||
-        sampleRateHz == 11'025 ||
-        sampleRateHz == 12'000 ||
-        sampleRateHz == 16'000 ||
-        sampleRateHz == 22'050 ||
-        sampleRateHz == 24'000;
-}
-
 bool hasValue(
     const std::vector<std::uint32_t>& values,
     std::uint32_t value) {
@@ -51,121 +36,89 @@ bool hasValue(
 
 bool isSupportedCombination(
     std::uint32_t sampleRateHz,
-    ChannelLayout channels,
     std::uint32_t bitrateBps) {
 
-    static const std::vector<std::uint32_t> mpeg1Bitrates{
+    // The built-in Windows Media Foundation MP3 encoder documents these
+    // output sample rates and the standard Layer III bitrates (plus 144 kbps).
+    static const std::vector<std::uint32_t> supportedRates{
+        32'000, 44'100, 48'000
+    };
+    static const std::vector<std::uint32_t> supportedBitrates{
         32'000, 40'000, 48'000, 56'000, 64'000, 80'000, 96'000,
         112'000, 128'000, 144'000, 160'000, 192'000, 224'000,
         256'000, 320'000
     };
 
-    static const std::vector<std::uint32_t> mpeg2Bitrates{
-        8'000, 16'000, 24'000, 32'000, 40'000, 48'000, 56'000,
-        64'000, 80'000, 96'000, 112'000, 144'000, 160'000
-    };
-
-    if (isMpeg1Rate(sampleRateHz)) {
-        return hasValue(mpeg1Bitrates, bitrateBps);
-    }
-
-    if (!isMpeg2Rate(sampleRateHz)) {
-        return false;
-    }
-
-    // The Windows MP3 encoder excludes the 80-160 kbps combinations at
-    // 8 kHz, 11.025 kHz, and 12 kHz.
-    const bool lowMpeg2Rate =
-        sampleRateHz == 8'000 ||
-        sampleRateHz == 11'025 ||
-        sampleRateHz == 12'000;
-
-    if (lowMpeg2Rate && bitrateBps >= 80'000) {
-        return false;
-    }
-
-    // The Windows encoder documents no 8/16/24 kbps stereo output at 8 kHz.
-    if (sampleRateHz == 8'000 &&
-        channels == ChannelLayout::Stereo &&
-        (bitrateBps == 8'000 || bitrateBps == 16'000 || bitrateBps == 24'000)) {
-        return false;
-    }
-
-    if (hasValue(mpeg2Bitrates, bitrateBps)) {
-        return true;
-    }
-
-    // Additional Windows encoder combinations beyond the standard tables.
-    if (bitrateBps == 18'000 || bitrateBps == 20'000) {
-        if (sampleRateHz == 11'025 || sampleRateHz == 12'000) {
-            return true;
-        }
-        if (sampleRateHz == 8'000) {
-            return channels == ChannelLayout::Stereo;
-        }
-        if (sampleRateHz == 16'000) {
-            return channels == ChannelLayout::Mono;
-        }
-    }
-
-    return false;
+    return hasValue(supportedRates, sampleRateHz) &&
+        hasValue(supportedBitrates, bitrateBps);
 }
 
-HRESULT setAudioType(IMFMediaType* mediaType, REFGUID subtype,
-                     const AudioFormat& format, bool output,
-                     std::uint32_t bitrateBps) {
+HRESULT initializeMp3OutputType(
+    IMFMediaType* mediaType,
+    const AudioFormat& format,
+    std::uint32_t bitrateBps) {
 
-    HRESULT result = mediaType->SetGUID(MF_MT_MAJOR_TYPE, MFMediaType_Audio);
-    if (SUCCEEDED(result)) {
-        result = mediaType->SetGUID(MF_MT_SUBTYPE, subtype);
-    }
-    if (SUCCEEDED(result)) {
-        result = mediaType->SetUINT32(
-            MF_MT_AUDIO_NUM_CHANNELS,
-            format.channelCount());
-    }
-    if (SUCCEEDED(result)) {
-        result = mediaType->SetUINT32(
-            MF_MT_AUDIO_SAMPLES_PER_SECOND,
-            format.sampleRateHz);
+    if (mediaType == nullptr || format.sampleRateHz == 0 ||
+        bitrateBps == 0) {
+        return E_INVALIDARG;
     }
 
-    const UINT32 channelMask = format.channels == ChannelLayout::Mono
-        ? SPEAKER_FRONT_CENTER
-        : (SPEAKER_FRONT_LEFT | SPEAKER_FRONT_RIGHT);
+    MPEGLAYER3WAVEFORMAT waveFormat{};
+    waveFormat.wfx.wFormatTag = WAVE_FORMAT_MPEGLAYER3;
+    waveFormat.wfx.nChannels = static_cast<WORD>(format.channelCount());
+    waveFormat.wfx.nSamplesPerSec = format.sampleRateHz;
+    waveFormat.wfx.nAvgBytesPerSec = bitrateBps / 8;
+    waveFormat.wfx.nBlockAlign = 1;
+    waveFormat.wfx.wBitsPerSample = 0;
+    waveFormat.wfx.cbSize = MPEGLAYER3_WFX_EXTRA_BYTES;
 
-    if (SUCCEEDED(result)) {
-        result = mediaType->SetUINT32(MF_MT_AUDIO_CHANNEL_MASK, channelMask);
+    waveFormat.wID = MPEGLAYER3_ID_MPEG;
+    waveFormat.fdwFlags = MPEGLAYER3_FLAG_PADDING_ISO;
+
+    const std::uint64_t frameSize =
+        144ULL * static_cast<std::uint64_t>(bitrateBps) /
+        static_cast<std::uint64_t>(format.sampleRateHz);
+    if (frameSize == 0 ||
+        frameSize > static_cast<std::uint64_t>((std::numeric_limits<WORD>::max)())) {
+        return E_INVALIDARG;
     }
 
-    if (output) {
-        if (SUCCEEDED(result)) {
-            result = mediaType->SetUINT32(
-                MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
-                bitrateBps / 8);
-        }
-    } else {
-        const UINT32 blockAlign =
-            static_cast<UINT32>(format.channelCount()) * sizeof(std::int16_t);
+    waveFormat.nBlockSize = static_cast<WORD>(frameSize);
+    waveFormat.nFramesPerBlock = 1;
+    waveFormat.nCodecDelay = 0;
 
-        if (SUCCEEDED(result)) {
-            result = mediaType->SetUINT32(
-                MF_MT_AUDIO_BITS_PER_SAMPLE,
-                16);
-        }
-        if (SUCCEEDED(result)) {
-            result = mediaType->SetUINT32(
-                MF_MT_AUDIO_BLOCK_ALIGNMENT,
-                blockAlign);
-        }
-        if (SUCCEEDED(result)) {
-            result = mediaType->SetUINT32(
-                MF_MT_AUDIO_AVG_BYTES_PER_SECOND,
-                format.sampleRateHz * blockAlign);
-        }
+    // This helper also transfers the 12 MP3-specific bytes after WAVEFORMATEX
+    // into MF_MT_USER_DATA. The MP3 encoder requires that codec-specific data.
+    return MFInitMediaTypeFromWaveFormatEx(
+        mediaType,
+        &waveFormat.wfx,
+        static_cast<UINT32>(sizeof(waveFormat)));
+}
+
+HRESULT initializePcmInputType(
+    IMFMediaType* mediaType,
+    const AudioFormat& format) {
+
+    if (mediaType == nullptr || !format.isValid() ||
+        format.sampleFormat != SampleFormat::Signed16BitInteger) {
+        return E_INVALIDARG;
     }
 
-    return result;
+    WAVEFORMATEX waveFormat{};
+    waveFormat.wFormatTag = WAVE_FORMAT_PCM;
+    waveFormat.nChannels = static_cast<WORD>(format.channelCount());
+    waveFormat.nSamplesPerSec = format.sampleRateHz;
+    waveFormat.wBitsPerSample = 16;
+    waveFormat.nBlockAlign = static_cast<WORD>(
+        format.channelCount() * sizeof(std::int16_t));
+    waveFormat.nAvgBytesPerSec =
+        format.sampleRateHz * waveFormat.nBlockAlign;
+    waveFormat.cbSize = 0;
+
+    return MFInitMediaTypeFromWaveFormatEx(
+        mediaType,
+        &waveFormat,
+        static_cast<UINT32>(sizeof(waveFormat)));
 }
 
 } // namespace
@@ -175,16 +128,15 @@ Mp3Encoder::Mp3Encoder() {
     capabilities_.supportsStereo = true;
     capabilities_.sampleRates.rule = SampleRateRule::ExplicitRates;
     capabilities_.sampleRates.supportedRatesHz = {
-        8'000, 11'025, 12'000, 16'000, 22'050, 24'000,
         32'000, 44'100, 48'000
     };
-    capabilities_.minimumBitrateBps = 8'000;
+    capabilities_.minimumBitrateBps = 32'000;
     capabilities_.maximumBitrateBps = 320'000;
     capabilities_.supportsCustomBitrate = false;
     capabilities_.supportedBitratesBps = {
-        8'000, 16'000, 24'000, 32'000, 40'000, 48'000, 56'000,
-        18'000, 20'000, 64'000, 80'000, 96'000, 112'000,
-        128'000, 144'000, 160'000, 192'000, 224'000, 256'000, 320'000
+        32'000, 40'000, 48'000, 56'000, 64'000, 80'000, 96'000,
+        112'000, 128'000, 144'000, 160'000, 192'000, 224'000,
+        256'000, 320'000
     };
 }
 
@@ -212,14 +164,13 @@ bool Mp3Encoder::begin(
     }
 
     if (!capabilities_.sampleRates.supports(format.sampleRateHz)) {
-        error = "The Windows MP3 encoder does not support this sample rate. "
-                "Supported rates include 8000, 11025, 12000, 16000, 22050, "
-                "24000, 32000, 44100, and 48000 Hz.";
+        error = "The built-in Windows MP3 encoder supports 32000, 44100, "
+                "and 48000 Hz output. This setting is not silently resampled.";
         return false;
     }
 
     const std::uint32_t bitrate = settings.targetBitrateBps;
-    if (!isSupportedCombination(format.sampleRateHz, format.channels, bitrate)) {
+    if (!isSupportedCombination(format.sampleRateHz, bitrate)) {
         error = "The selected bitrate is not supported by the Windows MP3 "
                 "encoder for this sample rate and channel layout. Choose a "
                 "valid MPEG Layer III bitrate for the selected format.";
@@ -253,11 +204,9 @@ bool Mp3Encoder::begin(
     Microsoft::WRL::ComPtr<IMFMediaType> outputType;
     result = MFCreateMediaType(outputType.GetAddressOf());
     if (SUCCEEDED(result)) {
-        result = setAudioType(
+        result = initializeMp3OutputType(
             outputType.Get(),
-            MFAudioFormat_MP3,
             format,
-            true,
             bitrate);
     }
     if (FAILED(result)) {
@@ -276,12 +225,7 @@ bool Mp3Encoder::begin(
     Microsoft::WRL::ComPtr<IMFMediaType> inputType;
     result = MFCreateMediaType(inputType.GetAddressOf());
     if (SUCCEEDED(result)) {
-        result = setAudioType(
-            inputType.Get(),
-            MFAudioFormat_PCM,
-            format,
-            false,
-            bitrate);
+        result = initializePcmInputType(inputType.Get(), format);
     }
     if (FAILED(result)) {
         error = hresultText("Configuring the PCM input format", result);
@@ -295,7 +239,16 @@ bool Mp3Encoder::begin(
         nullptr);
 
     if (FAILED(result)) {
-        error = hresultText("Connecting PCM to the MP3 encoder", result);
+        const std::string operation =
+            "Connecting " + std::to_string(format.sampleRateHz) +
+            " Hz, " +
+            (format.channels == ChannelLayout::Stereo ? "stereo" : "mono") +
+            ", 16-bit PCM to the MP3 encoder at " +
+            std::to_string(bitrate) + " bps";
+        error = hresultText(operation.c_str(), result);
+        if (result == MF_E_INVALIDMEDIATYPE) {
+            error += " Windows rejected the PCM/MP3 media-type combination.";
+        }
         abort();
         return false;
     }
