@@ -9,8 +9,11 @@ Spokenloom turns text into audiobooks using local speech engines and direct audi
 - Native Win32 application shell.
 - SAPI 5 and Windows OneCore voice discovery.
 - Provider names are shown next to discovered voices. Missing SAPI voice names fall back to the SAPI token description and then a clearly identified registration name rather than an “Unnamed SAPI voice” placeholder.
-- Plain-text editor can be shown on the main screen or hidden so text is loaded through File > Open text... (user setting in Options).
-- UTF-8 / UTF-16 little-endian TXT loading.
+- The editable text area can be shown on the main screen or hidden; books can be loaded through File > Open book... in either mode.
+- Local document import: TXT, DOCX and EPUB are read by bundled native parsers; legacy DOC and selectable-text PDF use a registered Windows IFilter when available.
+- PDF scans that contain images rather than selectable text are reported clearly; OCR is not yet included.
+- A persistent default output folder in Options. When set, single conversions save automatically under the source document name; existing filenames receive a numbered suffix rather than being overwritten.
+- Multi-select batch conversion for TXT, DOC, DOCX, PDF and EPUB. Files are processed one at a time, with per-file failures recorded and the remaining queue continuing.
 - SAPI 5 to MP3 conversion through Windows Media Foundation.
 - SAPI 5 to Ogg Opus conversion through statically linked libopus.
 - Main-window progress bar with throttled screen-reader status announcements and a format-aware “Conversion complete” notification when the selected output is finalised.
@@ -87,3 +90,14 @@ libopus v1.6 is built statically into the application from its upstream source. 
 
 
 See [the accessibility checklist](docs/ACCESSIBILITY.md) for the manual NVDA regression procedure and release gate.
+
+
+## Book import and batch conversion
+
+Spokenloom can import UTF-8 or UTF-16 little-endian TXT, DOCX, and EPUB directly using bundled local libraries. EPUB chapters are read in the order defined by the book's spine. Legacy DOC and PDF use the Windows IFilter interface and therefore require a compatible local text filter to be installed. The importer does not send document text to a cloud service.
+
+The PDF importer extracts selectable text. It does not yet perform OCR on scanned/image-only PDF pages. Tables, complex page layouts, footnotes, and some embedded content may not be reconstructed exactly; check the extracted text before producing an audiobook.
+
+Set **File > Options > Default output folder** to save every conversion automatically. This path is stored in the current user's Windows registry, not in a separate configuration file. With the field blank, a single conversion uses Save As; a batch saves each result beside its source document.
+
+Use **File > Convert multiple books...** to select several supported books. Spokenloom converts them sequentially, one at a time, using the selected SAPI voice and current output settings. A failed import or conversion is reported for that item and does not prevent later items from being attempted. Cancel stops the current item and leaves already completed output files intact.

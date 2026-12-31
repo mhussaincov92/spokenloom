@@ -86,7 +86,7 @@ INT_PTR CALLBACK optionsDialogProcedure(
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case IDC_BROWSE_OUTPUT_DIRECTORY: {
-            std::vector<wchar_t> displayName(MAX_PATH + 1U, L'\\0');
+            std::vector<wchar_t> displayName(MAX_PATH + 1U, L'\0');
             BROWSEINFOW browse{};
             browse.hwndOwner = dialog;
             browse.pszDisplayName = displayName.data();
@@ -95,7 +95,7 @@ INT_PTR CALLBACK optionsDialogProcedure(
 
             PIDLIST_ABSOLUTE selectedFolder = SHBrowseForFolderW(&browse);
             if (selectedFolder != nullptr) {
-                std::vector<wchar_t> selectedPath(32'768, L'\\0');
+                std::vector<wchar_t> selectedPath(32'768, L'\0');
                 if (SHGetPathFromIDListW(selectedFolder, selectedPath.data())) {
                     SetDlgItemTextW(
                         dialog,
@@ -219,7 +219,7 @@ INT_PTR CALLBACK optionsDialogProcedure(
                 GetWindowTextLengthW(GetDlgItem(dialog, IDC_DEFAULT_OUTPUT_DIRECTORY));
             std::wstring outputDirectory(
                 static_cast<std::size_t>((std::max)(0, outputDirectoryLength)) + 1U,
-                L'\\0');
+                L'\0');
             if (outputDirectoryLength > 0) {
                 GetDlgItemTextW(
                     dialog,
@@ -231,12 +231,12 @@ INT_PTR CALLBACK optionsDialogProcedure(
                 static_cast<std::size_t>((std::max)(0, outputDirectoryLength)));
             while (!outputDirectory.empty() &&
                    (outputDirectory.back() == L' ' ||
-                    outputDirectory.back() == L'\\t')) {
+                    outputDirectory.back() == L'\t')) {
                 outputDirectory.pop_back();
             }
             while (!outputDirectory.empty() &&
                    (outputDirectory.front() == L' ' ||
-                    outputDirectory.front() == L'\\t')) {
+                    outputDirectory.front() == L'\t')) {
                 outputDirectory.erase(outputDirectory.begin());
             }
 

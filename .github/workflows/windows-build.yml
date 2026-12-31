@@ -31,6 +31,9 @@ jobs:
       - name: Run Ogg Opus encoder runtime tests
         run: .\build\Release\SpokenloomOpusRuntimeProbe.exe
 
+      - name: Run document reader runtime tests
+        run: .\build\Release\SpokenloomDocumentReaderRuntimeProbe.exe
+
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:
@@ -71,3 +74,20 @@ jobs:
 
       - name: Run Ogg Opus runtime tests
         run: .\build\Release\SpokenloomOpusRuntimeProbe.exe
+
+  document-reader-windows-2022:
+    name: Document reader runtime test (Windows Server 2022)
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build document reader runtime probe
+        run: cmake --build build --config Release --target SpokenloomDocumentReaderRuntimeProbe
+
+      - name: Run document reader tests
+        run: .\build\Release\SpokenloomDocumentReaderRuntimeProbe.exe

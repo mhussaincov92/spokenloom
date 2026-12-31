@@ -28,6 +28,7 @@ using Microsoft::WRL::ComPtr;
 constexpr std::uint64_t kMaximumPlainTextBytes = 256ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMaximumArchiveBytes = 256ULL * 1024ULL * 1024ULL;
 constexpr std::uint64_t kMaximumXmlEntryBytes = 128ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMaximumTotalUncompressedBytes = 512ULL * 1024ULL * 1024ULL;
 constexpr mz_uint kMaximumArchiveEntries = 50'000;
 
 class ComApartment final {
@@ -393,6 +394,7 @@ void tidyDocumentText(std::wstring& text) {
 struct ZipArchive {
     mz_zip_archive handle{};
     std::vector<unsigned char> bytes;
+    std::uint64_t totalUncompressedBytes{0};
     bool open{false};
 
     ~ZipArchive() {
@@ -465,6 +467,11 @@ bool readZipEntry(
         error = "A document XML section is larger than the safe import limit.";
         return false;
     }
+    if (information.m_uncomp_size >
+        kMaximumTotalUncompressedBytes - archive.totalUncompressedBytes) {
+        error = "The document package expands beyond Spokenloom's total safe import limit.";
+        return false;
+    }
 
     std::size_t extractedSize = 0;
     void* extracted = mz_zip_reader_extract_to_heap(
@@ -477,10 +484,17 @@ bool readZipEntry(
         return false;
     }
 
+    if (extractedSize != information.m_uncomp_size) {
+        mz_free(extracted);
+        error = "A document package entry did not decompress to its declared size.";
+        return false;
+    }
+
     content.assign(
         static_cast<const char*>(extracted),
         extractedSize);
     mz_free(extracted);
+    archive.totalUncompressedBytes += extractedSize;
     return true;
 }
 

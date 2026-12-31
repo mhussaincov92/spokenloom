@@ -41,6 +41,16 @@ The main screen has been moved into a native Win32 dialog template, rather than 
 
 **Validation status:** the Windows build is the automated gate. Full acceptance remains pending hands-on NVDA testing of control names, roles, values, focus order, both editor modes, menu access, and status announcements. See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md). Do not treat the feature as accessibility-complete until that manual check passes.
 
+## Default output folder and batch queue (implementation tranche)
+
+- Provide a labelled folder field and Browse control in File > Options.
+- Persist the folder in the current user's Windows registry; do not create a sidecar configuration file.
+- When configured, single conversions save automatically using the source book name and avoid overwriting an existing file.
+- When not configured, a single conversion uses Save As, while a batch writes beside each selected source file to avoid repeated prompts.
+- Batch conversion selects multiple supported books and processes exactly one at a time through the same selected SAPI voice and encoder settings.
+- A failed item is logged in the completion summary and does not block later items. Cancellation stops the active item, keeps completed files, and skips the remaining queue.
+- Batch progress and per-file announcements must remain NVDA-friendly and keyboard operable.
+
 ## Conversion performance and CPU use
 
 - Measure speech synthesis time separately from encoder time; do not assume the MP3/Opus encoder is the bottleneck.
@@ -80,8 +90,10 @@ The main screen has been moved into a native Win32 dialog template, rather than 
 MP3 is the first encoder because it is widely supported and easy for users to test.
 
 - Discover and select installed SAPI 5 voices.
-- Accept pasted text and load plain-text files.
-- Select an output path and create an MP3 file.
+- Accept pasted text and import TXT, DOCX, and EPUB using bundled local parsers.
+- Import legacy DOC and PDF through a registered Windows IFilter when available; explain clearly when no suitable local filter is installed.
+- For PDF, extract selectable text in page order. Scanned/image-only PDFs require a future optional local OCR stage.
+- Select an output path and create an MP3 file, or use the configured default output folder to save automatically with a safe, non-overwriting filename.
 - Stream speech audio through bounded memory buffers directly into the MP3 encoder.
 - Offer convenient MP3 bitrate/quality presets plus custom encoder values wherever the MP3 encoder supports them.
 - Expose mono/stereo output and a user-entered sample rate in Hz, subject to the actual MP3 encoder's supported combinations.
@@ -152,7 +164,9 @@ DSpeech-inspired ideas are product inspiration only; Spokenloom will keep its ow
 - Add sensible silence/pause handling where supported.
 - Allow users to resume or recover a project safely where practical.
 - Keep progress meaningful for long books and make status announcements screen-reader friendly.
-- Add document formats beyond TXT only when they can be handled reliably and accessibly.
+- Add broader document formats only when they can be handled reliably and accessibly. TXT/DOCX/EPUB have bundled local readers; DOC/PDF use Windows IFilter, and scanned-PDF OCR remains future work.
+- Add sequential batch conversion for multiple books, with accessible queue progress, per-file success/failure reporting, and cancellation that preserves completed files.
+- Add a labelled default output folder in Options. When it is set, use source filenames and numbered suffixes instead of repeatedly prompting for Save As.
 
 ## Milestone 5 — Speech controls and additional local engines
 

@@ -18,13 +18,14 @@ Run this procedure on a supported Windows machine with NVDA enabled. Repeat it a
 2. Use Tab and Shift+Tab. The visible focus order should be speech voice, text editor, Create audio, and Cancel conversion. Disabled controls must be announced as unavailable and skipped or handled according to normal Windows behaviour.
 3. Use the speech-voice selector with arrow keys. NVDA should announce the selected voice name and its provider (the SAPI 5 vendor where registered, or Windows OneCore). The selector itself must have the name “Speech voice”.
 4. Move to the text editor. NVDA should identify it as a multiline edit control with the name “Text to read”. Type, select, and review text using normal edit-control keyboard commands.
-5. Use Alt+F to open the File menu, then activate Open text. The standard file dialog must be keyboard-operable. After loading a file, NVDA should announce that the file loaded and whether the text editor is visible.
-6. Open File > Options. Tab through every control. Names, roles, current values, checkbox state, and validation messages must be announced. Escape or Cancel must leave settings unchanged.
-7. Toggle the editor setting off and accept, including when focus was previously in the text editor. Focus must return to the Speech voice selector. Tab and Shift+Tab must continue to work; the hidden editor must be absent from the focus order. File > Open text must still load the document, and the status control must announce that the document is ready for conversion.
+5. Use Alt+F to open the File menu, then activate Open book. Test TXT, DOCX and EPUB, and verify clear errors for documents requiring an unavailable Windows IFilter. The standard file dialog must be keyboard-operable. After loading a file, NVDA should announce that the file loaded and whether the text editor is visible.
+6. Open File > Options. Tab through every control, including the labelled Default output folder edit box and Browse button. Names, roles, current values, checkbox state, and validation messages must be announced. Set a valid folder, save, reopen Options and check it was retained. Escape or Cancel must leave settings unchanged.
+7. Toggle the editor setting off and accept, including when focus was previously in the text editor. Focus must return to the Speech voice selector. Tab and Shift+Tab must continue to work; the hidden editor must be absent from the focus order. File > Open book must still load the document, and the status control must announce that the document is ready for conversion.
 8. Reopen Options, turn the editor back on, and accept. Focus must again return to Speech voice. The text editor should reappear in the correct Tab order and retain the loaded text.
 9. Start a short conversion. A visible native progress bar and the label “Conversion progress” must appear. NVDA must receive progress-value change events and readable status announcements at useful milestones. The bar may begin in an indeterminate marquee state while SAPI renders the first segment, then show approximate text-completion progress. It must reach 100 percent only after the selected audio format has been finalised.
 10. Test the Cancel button during a longer conversion. NVDA must announce the cancellation state; the bar must stop and show a paused/error state as appropriate. Errors must be exposed through readable text and a standard message box. On success, a standard notification titled “Conversion complete” must announce that the selected audio file was saved.
-11. Repeat the test after resizing the window. Controls must remain visible, correctly labelled, and keyboard-reachable.
+11. Start a batch from File > Convert multiple books... and select several books. NVDA must announce the current item and batch progress without speaking every small chunk. Confirm the files are converted one at a time, the final summary announces success and failures, and Cancel stops the active file without deleting completed files.
+12. Repeat the test after resizing the window. Controls must remain visible, correctly labelled, and keyboard-reachable.
 ## Required announcement behaviour
 
 - The application and main window have a meaningful title.
@@ -34,11 +35,11 @@ Run this procedure on a supported Windows machine with NVDA enabled. Repeat it a
 - Dynamic status text must notify accessibility clients when it changes.
 - The conversion progress control must expose its standard Windows progress-bar role and changing value; its adjacent visible label is “Conversion progress”.
 - Progress status announcements are throttled to useful milestones so NVDA is not flooded with a message for every small text segment.
-- Successful MP3 or Ogg Opus conversion displays a standard Windows information notification titled “Conversion complete”; the notification includes the saved file path. After dismissing it, focus is explicitly restored to an enabled main-dialog control so IsDialogMessage continues to handle Tab and Shift+Tab.
+- Successful single MP3 or Ogg Opus conversion displays a standard Windows information notification titled “Conversion complete”; the notification includes the saved file path. If a default output folder is set, no Save As dialog should interrupt the conversion. After dismissing it, focus is explicitly restored to an enabled main-dialog control so IsDialogMessage continues to handle Tab and Shift+Tab.
 - Standard menu mnemonics and dialog keyboard behaviour must work.
 - Hiding the editor must remove it from the accessible focus sequence, not merely cover it visually.
 - Error, completion, cancellation, and validation feedback must be available as text, not colour alone.
 
 ## Test status
 
-The automated Windows build checks compilation and resource integration only. It cannot certify NVDA output. Record manual NVDA testing separately before calling an accessibility milestone complete.
+The automated Windows build exercises TXT, DOCX and EPUB extraction and checks corrupt ZIP rejection; Windows IFilter availability for DOC/PDF depends on the runner. It cannot certify NVDA output. Record manual NVDA testing separately before calling an accessibility milestone complete.
