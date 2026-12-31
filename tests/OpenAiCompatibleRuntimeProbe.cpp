@@ -8,6 +8,8 @@
 #include <filesystem>
 #include <cctype>
 #include <cstdint>
+#include <filesystem>
+#include <fstream>
 #include <cstring>
 #include <iostream>
 #include <limits>
@@ -438,6 +440,9 @@ bool runOpenAiCompatibleRuntimeTests() {
                 generated
                     ? "A local compatible speech response produces a finished MP3 file through the shared encoder."
                     : "The local compatible speech response produces a finished MP3 file through the shared encoder.") && passed;
+            passed = check(
+                generated && metrics.generatedAudioDuration.count() > 0,
+                "The MP3 provider path records generated playable-audio duration.") && passed;
             std::filesystem::remove(destination, fileError);
         }
     }
@@ -499,6 +504,9 @@ bool runOpenAiCompatibleRuntimeTests() {
             passed = check(
                 hasOggHeader,
                 "A local compatible speech response produces a finished Ogg Opus file through the shared encoder.") && passed;
+            passed = check(
+                generated && metrics.generatedAudioDuration.count() > 0,
+                "The Opus provider path records generated playable-audio duration.") && passed;
             std::filesystem::remove(destination, fileError);
         }
     }

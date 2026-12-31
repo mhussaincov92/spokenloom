@@ -139,3 +139,8 @@ Open **File > Configure speech service...** to enter the base URL, model, voice,
 - Voice: `bf_george`
 
 These are example values, not an embedded model or server. Start a compatible local service separately before selecting its voice in Spokenloom. For a remote endpoint, use its HTTPS URL and a provider-issued API key. The key is held in Windows Credential Manager and is not written to the ordinary preferences registry. Spokenloom sends the text being converted to whichever endpoint you select; do not use a remote service for private material unless you trust its data-handling terms.
+
+
+### Generation speed measurements
+
+Conversion completion reports elapsed time, speech/provider and PCM preparation time, encoder time, the duration of playable audio produced, and a generation-speed factor. For example, 2.0 times real time means two seconds of playable speech were generated per second of elapsed time. For remote or local out-of-process engines, the local CPU-core estimate does not include the server process.

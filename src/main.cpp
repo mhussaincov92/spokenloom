@@ -245,7 +245,7 @@ std::wstring makePerformanceSummary(
 
     std::wstring summary =
         L"\n\nPerformance measurements:\n"
-        L"Speech generation and PCM preparation: " +
+        L"Speech/provider and PCM preparation: " +
         formatTenthsOfSeconds(metrics.speechAndPcmPreparation) + L" seconds\n"
         L"Encoder writes: " +
         formatTenthsOfSeconds(metrics.encoderWrite) + L" seconds\n"
@@ -253,6 +253,26 @@ std::wstring makePerformanceSummary(
         formatTenthsOfSeconds(metrics.encoderFinalisation) + L" seconds\n"
         L"Total elapsed: " +
         formatTenthsOfSeconds(elapsedNanoseconds) + L" seconds.";
+
+    if (metrics.generatedAudioDuration.count() > 0 &&
+        elapsedNanoseconds.count() > 0) {
+        const long double audioSeconds =
+            static_cast<long double>(metrics.generatedAudioDuration.count()) /
+            1'000'000'000.0L;
+        const long double wallSeconds =
+            static_cast<long double>(elapsedNanoseconds.count()) /
+            1'000'000'000.0L;
+        const long double realtimeFactor = audioSeconds / wallSeconds;
+        const std::uint64_t factorHundredths = static_cast<std::uint64_t>(
+            (std::max)(0.0L, realtimeFactor * 100.0L + 0.5L));
+        summary += L"\nGenerated audio duration: " +
+            formatTenthsOfSeconds(metrics.generatedAudioDuration) + L" seconds"
+            L"\nGeneration speed: " +
+            std::to_wstring(factorHundredths / 100U) + L"." +
+            (factorHundredths % 100U < 10U ? L"0" : L"") +
+            std::to_wstring(factorHundredths % 100U) +
+            L" times real time (higher is faster).";
+    }
 
     if (cpuStarted.valid && cpuFinished.valid && elapsedNanoseconds.count() > 0) {
         const ULONGLONG kernelDelta =

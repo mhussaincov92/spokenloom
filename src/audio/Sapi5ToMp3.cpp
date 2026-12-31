@@ -38,6 +38,20 @@ public:
         const bool result = encoder_.writePcm16(samples, error_);
         encoderWriteDuration_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
             std::chrono::steady_clock::now() - started);
+        if (result && expectedFormat_.sampleRateHz > 0U) {
+            const std::size_t channelCount =
+                static_cast<std::size_t>(expectedFormat_.channelCount());
+            if (channelCount == 0U || samples.size() % channelCount != 0U) {
+                error_ = "The speech provider returned a sample count that does not match the selected channel layout.";
+                return false;
+            }
+            const std::size_t frames = samples.size() / channelCount;
+            const long double seconds =
+                static_cast<long double>(frames) /
+                static_cast<long double>(expectedFormat_.sampleRateHz);
+            audioDuration_ += std::chrono::duration_cast<std::chrono::nanoseconds>(
+                std::chrono::duration<long double>(seconds));
+        }
         return result;
     }
 
@@ -48,12 +62,16 @@ public:
     [[nodiscard]] std::chrono::nanoseconds encoderWriteDuration() const noexcept {
         return encoderWriteDuration_;
     }
+    [[nodiscard]] std::chrono::nanoseconds generatedAudioDuration() const noexcept {
+        return audioDuration_;
+    }
 
 private:
     Mp3Encoder& encoder_;
     AudioFormat expectedFormat_;
     bool formatAccepted_{false};
     std::chrono::nanoseconds encoderWriteDuration_{0};
+    std::chrono::nanoseconds audioDuration_{0};
     std::string error_;
 };
 
@@ -93,6 +111,7 @@ bool createSpeechProviderMp3(
         std::chrono::steady_clock::now() - generationStarted);
     if (metrics != nullptr) {
         metrics->encoderWrite = sink.encoderWriteDuration();
+        metrics->generatedAudioDuration = sink.generatedAudioDuration();
         metrics->speechAndPcmPreparation =
             providerElapsed > metrics->encoderWrite
                 ? providerElapsed - metrics->encoderWrite

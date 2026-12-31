@@ -288,3 +288,7 @@ These are references for investigation, not dependencies and not code to copy:
 - Provide a native, keyboard-accessible File > Configure speech service... dialog with labelled endpoint, model, voice, instructions, optional speed and password-key fields; keep API keys in Windows Credential Manager rather than the ordinary registry.
 - Show an enabled compatible endpoint as a selectable speech voice and use the same generic MP3/Opus encoder pipeline for both SAPI and compatible providers.
 - Require replacement credentials before allowing an enabled remote provider to lose its saved API key; allow loopback local services to run without a key.
+
+
+- Measure generated playable-audio duration at the PCM sink and report a generation-speed factor alongside elapsed, provider/PCM, encoder and CPU measurements. Keep external speech-server CPU time distinct from Spokenloom's process CPU.
+- Benchmark local SAPI, compatible local Kokoro and remote compatible endpoints separately using the same text, voice and output settings before making generation-speed claims.
