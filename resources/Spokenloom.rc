@@ -1,4 +1,5 @@
 #include <windows.h>
+#include <commctrl.h>
 #include "../src/app/resource.h"
 
 IDD_OPTIONS DIALOGEX 0, 0, 330, 230
@@ -60,7 +61,7 @@ BEGIN
     LTEXT           "&Conversion progress:", IDC_PROGRESS_LABEL,
                     8, 302, 180, 12
     CONTROL         "", IDC_CONVERSION_PROGRESS, "msctls_progress32",
-                    PBS_SMOOTH | WS_CHILD | WS_VISIBLE, 8, 318, 480, 14
+                    PBS_SMOOTH | PBS_MARQUEE | WS_CHILD | WS_VISIBLE, 8, 318, 480, 14
 
     LTEXT           "Discovering installed speech voices...",
                     IDC_STATUS_TEXT, 8, 336, 480, 30
