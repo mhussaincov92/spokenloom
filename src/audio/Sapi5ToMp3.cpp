@@ -1,5 +1,6 @@
 #include "Sapi5ToMp3.h"
 
+#include <chrono>
 #include <utility>
 
 #include "Mp3Encoder.h"
@@ -33,17 +34,26 @@ public:
             return false;
         }
 
-        return encoder_.writePcm16(samples, error_);
+        const auto started = std::chrono::steady_clock::now();
+        const bool result = encoder_.writePcm16(samples, error_);
+        encoderWriteDuration_ +=
+            std::chrono::steady_clock::now() - started;
+        return result;
     }
 
     [[nodiscard]] const std::string& error() const noexcept {
         return error_;
     }
 
+    [[nodiscard]] std::chrono::nanoseconds encoderWriteDuration() const noexcept {
+        return encoderWriteDuration_;
+    }
+
 private:
     Mp3Encoder& encoder_;
     AudioFormat expectedFormat_;
     bool formatAccepted_{false};
+    std::chrono::nanoseconds encoderWriteDuration_{0};
     std::string error_;
 };
 
@@ -56,9 +66,13 @@ bool createSapi5Mp3(
     const EncoderSettings& settings,
     std::stop_token stopToken,
     std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
-    std::string& error) {
+    std::string& error,
+    ConversionMetrics* metrics) {
 
     error.clear();
+    if (metrics != nullptr) {
+        *metrics = {};
+    }
 
     Mp3Encoder encoder;
     if (!encoder.begin(destination, settings, error)) {
@@ -72,7 +86,19 @@ bool createSapi5Mp3(
         std::move(progress)
     };
 
-    if (!provider.generate(text, request, sink, stopToken, error)) {
+    const auto generationStarted = std::chrono::steady_clock::now();
+    const bool generated = provider.generate(text, request, sink, stopToken, error);
+    const auto providerElapsed =
+        std::chrono::steady_clock::steady_clock::now() - generationStarted;
+    if (metrics != nullptr) {
+        metrics->encoderWrite = sink.encoderWriteDuration();
+        metrics->speechAndPcmPreparation =
+            providerElapsed > metrics->encoderWrite
+                ? providerElapsed - metrics->encoderWrite
+                : std::chrono::nanoseconds{0};
+    }
+
+    if (!generated) {
         if (error.empty()) {
             error = sink.error();
         }
@@ -95,7 +121,13 @@ bool createSapi5Mp3(
         return false;
     }
 
-    if (!encoder.finish(error)) {
+    const auto finalisationStarted = std::chrono::steady_clock::now();
+    const bool finalised = encoder.finish(error);
+    if (metrics != nullptr) {
+        metrics->encoderFinalisation =
+            std::chrono::steady_clock::now() - finalisationStarted;
+    }
+    if (!finalised) {
         encoder.abort();
         return false;
     }

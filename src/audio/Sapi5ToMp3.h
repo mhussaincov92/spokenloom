@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include "EncoderSettings.h"
+#include "ConversionMetrics.h"
 #include "../speech/VoiceInfo.h"
 
 namespace spokenloom::audio {
@@ -19,6 +20,7 @@ namespace spokenloom::audio {
     const EncoderSettings& settings,
     std::stop_token stopToken,
     std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
-    std::string& error);
+    std::string& error,
+    ConversionMetrics* metrics = nullptr);
 
 } // namespace spokenloom::audio
