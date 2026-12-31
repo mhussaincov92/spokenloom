@@ -27,8 +27,12 @@ constexpr wchar_t kWindowTitle[] = L"Spokenloom - Audiobook Creator";
 constexpr UINT kConversionFinishedMessage = WM_APP + 1;
 
 HINSTANCE g_instance = nullptr;
+HWND g_mainDialog = nullptr;
+HWND g_voiceLabel = nullptr;
 HWND g_voiceCombo = nullptr;
+HWND g_textLabel = nullptr;
 HWND g_textEdit = nullptr;
+HWND g_textModeHelp = nullptr;
 HWND g_createButton = nullptr;
 HWND g_cancelButton = nullptr;
 HWND g_statusText = nullptr;
@@ -39,6 +43,7 @@ std::thread g_worker;
 std::stop_source g_stopSource;
 bool g_isConverting = false;
 bool g_closeWhenFinished = false;
+bool g_showTextEditor = true;
 
 struct ConversionCompletion {
     bool success{false};
@@ -56,18 +61,48 @@ std::wstring channelName(spokenloom::audio::ChannelLayout channels) {
 std::wstring voiceLabel(const spokenloom::speech::SpeechVoiceInfo& voice) {
     const wchar_t* provider =
         voice.engine == spokenloom::speech::SpeechEngineKind::Sapi5
-            ? L"[SAPI 5] "
-            : L"[OneCore] ";
+            ? L"SAPI 5"
+            : L"Windows OneCore";
 
-    return std::wstring(provider) + voice.displayName;
+    return std::wstring(provider) + L": " + voice.displayName;
+}
+
+std::wstring utf8ToWide(const std::string& value) {
+    if (value.empty()) {
+        return {};
+    }
+
+    if (value.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
+        return L"The operation failed with an error message that was too long.";
+    }
+
+    const int inputLength = static_cast<int>(value.size());
+    const int required = MultiByteToWideChar(
+        CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), inputLength, nullptr, 0);
+
+    if (required <= 0) {
+        return L"The operation failed. See the build or diagnostic output for details.";
+    }
+
+    std::wstring result(static_cast<std::size_t>(required), L'\0');
+    if (MultiByteToWideChar(
+            CP_UTF8, MB_ERR_INVALID_CHARS, value.data(), inputLength,
+            result.data(), required) != required) {
+        return L"The operation failed. See the build or diagnostic output for details.";
+    }
+
+    return result;
 }
 
 void setStatus(const std::wstring& message) {
-    if (g_statusText == nullptr) {
+    if (g_statusText == nullptr || !IsWindow(g_statusText)) {
         return;
     }
 
     SetWindowTextW(g_statusText, message.c_str());
+
+    // The status control is a standard static text control. Notify
+    // accessibility clients that its accessible name/text has changed.
     NotifyWinEvent(
         EVENT_OBJECT_NAMECHANGE,
         g_statusText,
@@ -81,9 +116,9 @@ void updateVoiceStatus(
     const std::wstring& discoveryNote = {}) {
 
     std::wstring message =
-        L"Found " + std::to_wstring(sapiCount) + L" SAPI 5 voices and " +
-        std::to_wstring(oneCoreCount) + L" OneCore voices. "
-        L"MP3 export currently uses SAPI 5 voices.";
+        L"Speech voices found: " + std::to_wstring(sapiCount) +
+        L" SAPI 5; " + std::to_wstring(oneCoreCount) +
+        L" Windows OneCore. MP3 export currently uses SAPI 5.";
 
     if (!discoveryNote.empty()) {
         message += L" ";
@@ -94,7 +129,7 @@ void updateVoiceStatus(
 }
 
 void refreshVoices() {
-    if (g_voiceCombo == nullptr) {
+    if (g_voiceCombo == nullptr || !IsWindow(g_voiceCombo)) {
         return;
     }
 
@@ -173,6 +208,72 @@ void refreshVoices() {
     }
 
     updateVoiceStatus(sapiCount, oneCoreCount, note);
+}
+
+void layoutMainDialog(HWND dialog) {
+    if (dialog == nullptr || !IsWindow(dialog)) {
+        return;
+    }
+
+    RECT client{};
+    GetClientRect(dialog, &client);
+
+    const int width = (std::max)(1, client.right - client.left);
+    const int height = (std::max)(1, client.bottom - client.top);
+    const int usableWidth = (std::max)(1, width - 32);
+
+    if (g_voiceLabel != nullptr) {
+        MoveWindow(g_voiceLabel, 16, 12, usableWidth, 20, TRUE);
+    }
+    if (g_voiceCombo != nullptr) {
+        MoveWindow(g_voiceCombo, 16, 36, usableWidth, 190, TRUE);
+    }
+
+    const int buttonY = (std::max)(100, height - 76);
+    const int statusY = (std::max)(130, height - 42);
+
+    if (g_showTextEditor) {
+        if (g_textLabel != nullptr) {
+            MoveWindow(g_textLabel, 16, 72, usableWidth, 20, TRUE);
+        }
+        if (g_textEdit != nullptr) {
+            const int editHeight = (std::max)(80, buttonY - 110);
+            MoveWindow(g_textEdit, 16, 96, usableWidth, editHeight, TRUE);
+        }
+    } else if (g_textModeHelp != nullptr) {
+        MoveWindow(g_textModeHelp, 16, 78, usableWidth, 54, TRUE);
+    }
+
+    if (g_createButton != nullptr) {
+        MoveWindow(g_createButton, 16, buttonY, 136, 30, TRUE);
+    }
+    if (g_cancelButton != nullptr) {
+        MoveWindow(g_cancelButton, 164, buttonY, 160, 30, TRUE);
+    }
+    if (g_statusText != nullptr) {
+        MoveWindow(g_statusText, 16, statusY, usableWidth, 34, TRUE);
+    }
+}
+
+void applyTextEditorVisibility() {
+    const int editorVisibility = g_showTextEditor ? SW_SHOW : SW_HIDE;
+
+    if (g_textLabel != nullptr) {
+        ShowWindow(g_textLabel, editorVisibility);
+    }
+    if (g_textEdit != nullptr) {
+        ShowWindow(g_textEdit, editorVisibility);
+    }
+    if (g_textModeHelp != nullptr) {
+        ShowWindow(g_textModeHelp, g_showTextEditor ? SW_HIDE : SW_SHOW);
+    }
+
+    if (!g_showTextEditor && g_textEdit != nullptr &&
+        GetFocus() == g_textEdit && g_voiceCombo != nullptr) {
+        SetFocus(g_voiceCombo);
+    }
+
+    layoutMainDialog(g_mainDialog);
 }
 
 HMENU createApplicationMenu() {
@@ -309,8 +410,22 @@ void openTextFile(HWND owner) {
     }
 
     SetWindowTextW(g_textEdit, text.c_str());
-    setStatus(L"Loaded text file: " + std::wstring(path.data()));
-    SetFocus(g_textEdit);
+
+    if (g_showTextEditor) {
+        setStatus(
+            L"Loaded text file: " + std::wstring(path.data()) +
+            L". The text editor is ready.");
+        SetFocus(g_textEdit);
+    } else {
+        setStatus(
+            L"Loaded text file: " + std::wstring(path.data()) +
+            L". " + std::to_wstring(text.size()) +
+            L" characters are ready for conversion. The editor is hidden; "
+            L"use Create MP3 to continue.");
+        if (g_voiceCombo != nullptr) {
+            SetFocus(g_voiceCombo);
+        }
+    }
 }
 
 bool chooseMp3Destination(HWND owner, std::wstring& destination) {
@@ -335,10 +450,18 @@ bool chooseMp3Destination(HWND owner, std::wstring& destination) {
 }
 
 void setConversionControls(bool converting) {
-    EnableWindow(g_voiceCombo, converting ? FALSE : TRUE);
-    EnableWindow(g_textEdit, converting ? FALSE : TRUE);
-    EnableWindow(g_createButton, converting ? FALSE : TRUE);
-    EnableWindow(g_cancelButton, converting ? TRUE : FALSE);
+    if (g_voiceCombo != nullptr) {
+        EnableWindow(g_voiceCombo, converting ? FALSE : TRUE);
+    }
+    if (g_textEdit != nullptr) {
+        EnableWindow(g_textEdit, converting ? FALSE : TRUE);
+    }
+    if (g_createButton != nullptr) {
+        EnableWindow(g_createButton, converting ? FALSE : TRUE);
+    }
+    if (g_cancelButton != nullptr) {
+        EnableWindow(g_cancelButton, converting ? TRUE : FALSE);
+    }
 }
 
 void beginMp3Conversion(HWND window) {
@@ -352,6 +475,7 @@ void beginMp3Conversion(HWND window) {
     if (selectedItem == CB_ERR) {
         MessageBoxW(window, L"Select an installed SAPI 5 voice first.",
                     L"Create MP3", MB_OK | MB_ICONWARNING);
+        SetFocus(g_voiceCombo);
         return;
     }
 
@@ -382,9 +506,14 @@ void beginMp3Conversion(HWND window) {
 
     const int textLength = GetWindowTextLengthW(g_textEdit);
     if (textLength <= 0) {
-        MessageBoxW(window, L"Enter text or open a text file first.",
-                    L"Create MP3", MB_OK | MB_ICONWARNING);
-        SetFocus(g_textEdit);
+        MessageBoxW(
+            window,
+            g_showTextEditor
+                ? L"Enter text or use File > Open text first."
+                : L"Use File > Open text to load a text file first.",
+            L"Create MP3",
+            MB_OK | MB_ICONWARNING);
+        SetFocus(g_showTextEditor ? g_textEdit : g_voiceCombo);
         return;
     }
 
@@ -438,8 +567,8 @@ void beginMp3Conversion(HWND window) {
                 completion->message =
                     L"Conversion cancelled. The incomplete MP3 was removed.";
             } else {
-                completion->message = L"MP3 conversion failed: ";
-                completion->message.append(error.begin(), error.end());
+                completion->message =
+                    L"MP3 conversion failed: " + utf8ToWide(error);
             }
 
             auto* result = completion.release();
@@ -453,6 +582,81 @@ void beginMp3Conversion(HWND window) {
         });
 }
 
+INT_PTR CALLBACK mainContentDialogProcedure(
+    HWND dialog,
+    UINT message,
+    WPARAM wParam,
+    LPARAM lParam) {
+
+    switch (message) {
+    case WM_INITDIALOG:
+        g_voiceLabel = GetDlgItem(dialog, IDC_SPEECH_VOICE_LABEL);
+        g_voiceCombo = GetDlgItem(dialog, IDC_SPEECH_VOICE_COMBO);
+        g_textLabel = GetDlgItem(dialog, IDC_TEXT_LABEL);
+        g_textEdit = GetDlgItem(dialog, IDC_TEXT_EDIT);
+        g_textModeHelp = GetDlgItem(dialog, IDC_TEXT_MODE_HELP);
+        g_createButton = GetDlgItem(dialog, IDC_CREATE_MP3);
+        g_cancelButton = GetDlgItem(dialog, IDC_CANCEL_CONVERSION);
+        g_statusText = GetDlgItem(dialog, IDC_STATUS_TEXT);
+
+        if (g_voiceLabel == nullptr || g_voiceCombo == nullptr ||
+            g_textLabel == nullptr || g_textEdit == nullptr ||
+            g_textModeHelp == nullptr || g_createButton == nullptr ||
+            g_cancelButton == nullptr || g_statusText == nullptr) {
+            return FALSE;
+        }
+
+        EnableWindow(g_cancelButton, FALSE);
+        refreshVoices();
+
+        // The voice selector is the first tab stop in the dialog template.
+        // Returning TRUE lets Windows set initial focus there.
+        return TRUE;
+
+    case WM_SIZE:
+        layoutMainDialog(dialog);
+        return TRUE;
+
+    case WM_COMMAND:
+        switch (LOWORD(wParam)) {
+        case IDC_SPEECH_VOICE_COMBO:
+            if (HIWORD(wParam) == CBN_SELCHANGE) {
+                const int selected = static_cast<int>(
+                    SendMessageW(g_voiceCombo, CB_GETCURSEL, 0, 0));
+                if (selected != CB_ERR) {
+                    const LRESULT index = SendMessageW(
+                        g_voiceCombo, CB_GETITEMDATA,
+                        static_cast<WPARAM>(selected), 0);
+                    if (index >= 0 &&
+                        static_cast<std::size_t>(index) < g_voices.size()) {
+                        setStatus(
+                            L"Selected speech voice: " +
+                            voiceLabel(g_voices[static_cast<std::size_t>(index)]) +
+                            L".");
+                    }
+                }
+            }
+            return TRUE;
+
+        case IDC_CREATE_MP3:
+        case IDC_CANCEL_CONVERSION:
+            // Keep command handling in the top-level frame, while the
+            // controls remain genuine dialog children for accessibility.
+            SendMessageW(GetParent(dialog), WM_COMMAND, wParam, lParam);
+            return TRUE;
+
+        default:
+            break;
+        }
+        break;
+
+    default:
+        break;
+    }
+
+    return FALSE;
+}
+
 LRESULT CALLBACK mainWindowProcedure(
     HWND window,
     UINT message,
@@ -461,102 +665,41 @@ LRESULT CALLBACK mainWindowProcedure(
 
     switch (message) {
     case WM_CREATE:
-        CreateWindowExW(
-            0, L"STATIC", L"Installed speech voices:",
-            WS_CHILD | WS_VISIBLE | SS_LEFT,
-            16, 14, 240, 20,
-            window, nullptr, g_instance, nullptr);
-
-        g_voiceCombo = CreateWindowExW(
-            WS_EX_CLIENTEDGE,
-            L"COMBOBOX",
-            L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | CBS_DROPDOWNLIST |
-                CBS_HASSTRINGS | WS_VSCROLL,
-            16, 36, 820, 220,
-            window,
-            reinterpret_cast<HMENU>(IDC_SPEECH_VOICE_COMBO),
+        g_mainDialog = CreateDialogParamW(
             g_instance,
-            nullptr);
-
-        CreateWindowExW(
-            0, L"STATIC", L"Text to read (or use File > Open text):",
-            WS_CHILD | WS_VISIBLE | SS_LEFT,
-            16, 76, 360, 20,
-            window, nullptr, g_instance, nullptr);
-
-        g_textEdit = CreateWindowExW(
-            WS_EX_CLIENTEDGE,
-            L"EDIT",
-            L"",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | ES_LEFT | ES_MULTILINE |
-                ES_AUTOVSCROLL | ES_WANTRETURN | WS_VSCROLL,
-            16, 98, 820, 430,
+            MAKEINTRESOURCEW(IDD_MAIN_CONTENT),
             window,
-            reinterpret_cast<HMENU>(IDC_TEXT_EDIT),
-            g_instance,
-            nullptr);
+            mainContentDialogProcedure,
+            0);
 
-        g_createButton = CreateWindowExW(
-            0, L"BUTTON", L"Create MP3...",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_DEFPUSHBUTTON,
-            16, 542, 124, 30,
-            window,
-            reinterpret_cast<HMENU>(IDC_CREATE_MP3),
-            g_instance,
-            nullptr);
-
-        g_cancelButton = CreateWindowExW(
-            0, L"BUTTON", L"Cancel conversion",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-            150, 542, 150, 30,
-            window,
-            reinterpret_cast<HMENU>(IDC_CANCEL_CONVERSION),
-            g_instance,
-            nullptr);
-
-        g_statusText = CreateWindowExW(
-            0, L"STATIC", L"Discovering installed speech voices...",
-            WS_CHILD | WS_VISIBLE | SS_LEFT,
-            16, 584, 820, 52,
-            window,
-            reinterpret_cast<HMENU>(IDC_STATUS_TEXT),
-            g_instance,
-            nullptr);
-
-        if (g_voiceCombo == nullptr || g_textEdit == nullptr ||
-            g_createButton == nullptr || g_cancelButton == nullptr ||
-            g_statusText == nullptr) {
+        if (g_mainDialog == nullptr) {
             return -1;
         }
 
-        EnableWindow(g_cancelButton, FALSE);
-        refreshVoices();
+        applyTextEditorVisibility();
+
+        RECT client{};
+        GetClientRect(window, &client);
+        MoveWindow(
+            g_mainDialog,
+            0,
+            0,
+            (std::max)(1L, client.right - client.left),
+            (std::max)(1L, client.bottom - client.top),
+            TRUE);
         return 0;
 
-    case WM_SIZE: {
-        const int width = LOWORD(lParam);
-        const int height = HIWORD(lParam);
-        const int usableWidth = (std::max)(1, width - 32);
-        const int editHeight = (std::max)(120, height - 250);
-
-        if (g_voiceCombo != nullptr) {
-            MoveWindow(g_voiceCombo, 16, 36, usableWidth, 220, TRUE);
-        }
-        if (g_textEdit != nullptr) {
-            MoveWindow(g_textEdit, 16, 98, usableWidth, editHeight, TRUE);
-        }
-        if (g_createButton != nullptr) {
-            MoveWindow(g_createButton, 16, editHeight + 114, 124, 30, TRUE);
-        }
-        if (g_cancelButton != nullptr) {
-            MoveWindow(g_cancelButton, 150, editHeight + 114, 150, 30, TRUE);
-        }
-        if (g_statusText != nullptr) {
-            MoveWindow(g_statusText, 16, editHeight + 156, usableWidth, 52, TRUE);
+    case WM_SIZE:
+        if (g_mainDialog != nullptr) {
+            MoveWindow(
+                g_mainDialog,
+                0,
+                0,
+                (std::max)(1, static_cast<int>(LOWORD(lParam))),
+                (std::max)(1, static_cast<int>(HIWORD(lParam))),
+                TRUE);
         }
         return 0;
-    }
 
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
@@ -577,12 +720,16 @@ LRESULT CALLBACK mainWindowProcedure(
                 spokenloom::app::showOptionsDialog(
                     g_instance,
                     window,
-                    g_settings) == IDOK) {
+                    g_settings,
+                    g_showTextEditor) == IDOK) {
+                applyTextEditorVisibility();
                 setStatus(
                     L"Output settings: " + channelName(g_settings.outputChannels) +
                     L", " + std::to_wstring(g_settings.outputSampleRateHz) +
                     L" Hz, " + std::to_wstring(g_settings.targetBitrateBps) +
-                    L" bits per second.");
+                    L" bits per second. Text editor " +
+                    (g_showTextEditor ? L"shown." :
+                        L"hidden; use File > Open text to load a book."));
             }
             return 0;
 
@@ -658,6 +805,7 @@ LRESULT CALLBACK mainWindowProcedure(
         return 0;
 
     case WM_DESTROY:
+        g_mainDialog = nullptr;
         PostQuitMessage(0);
         return 0;
 
@@ -734,8 +882,6 @@ int WINAPI wWinMain(
     ShowWindow(window, showCommand);
     UpdateWindow(window);
 
-    // Give NVDA and keyboard users a useful, predictable starting point.
-    // The main screen's tab order continues from this voice selector.
     if (g_voiceCombo != nullptr && IsWindowVisible(window)) {
         SetFocus(g_voiceCombo);
     }
@@ -749,16 +895,15 @@ int WINAPI wWinMain(
 
     MSG message{};
     while (GetMessageW(&message, nullptr, 0, 0) > 0) {
-        // The main window is a normal Win32 window rather than a dialog
-        // resource. Route its keyboard messages through the dialog manager
-        // so WS_TABSTOP controls support Tab, Shift+Tab and dialog-style
-        // keyboard navigation for screen-reader and keyboard users.
         if (accelerators != nullptr &&
             TranslateAcceleratorW(window, accelerators, &message)) {
             continue;
         }
 
-        if (IsDialogMessageW(window, &message)) {
+        // The main content is a modeless child dialog. Let the dialog
+        // manager provide native Tab, Shift+Tab, mnemonic and focus handling.
+        if (g_mainDialog != nullptr &&
+            IsDialogMessageW(g_mainDialog, &message)) {
             continue;
         }
 

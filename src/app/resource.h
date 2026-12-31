@@ -1,6 +1,7 @@
 #pragma once
 
 #define IDD_OPTIONS                 101
+#define IDD_MAIN_CONTENT            102
 
 #define IDM_FILE_OPTIONS            1001
 #define IDM_FILE_EXIT               1002
@@ -13,6 +14,7 @@
 #define IDC_SAMPLE_RATE_HELP        1104
 #define IDC_OUTPUT_BITRATE          1105
 #define IDC_BITRATE_HELP            1106
+#define IDC_SHOW_TEXT_EDITOR        1107
 
 #define IDC_SPEECH_VOICE_LABEL      1201
 #define IDC_SPEECH_VOICE_COMBO      1202
@@ -22,3 +24,4 @@
 #define IDC_TEXT_EDIT               1206
 #define IDC_CREATE_MP3              1207
 #define IDC_CANCEL_CONVERSION       1208
+#define IDC_TEXT_MODE_HELP          1209

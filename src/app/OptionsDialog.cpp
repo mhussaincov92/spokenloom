@@ -1,11 +1,14 @@
 #include "OptionsDialog.h"
 
-#include <string>
-
 #include "resource.h"
 
 namespace spokenloom::app {
 namespace {
+
+struct OptionsDialogContext {
+    audio::EncoderSettings* settings;
+    bool* showTextEditor;
+};
 
 INT_PTR CALLBACK optionsDialogProcedure(
     HWND dialog,
@@ -13,36 +16,47 @@ INT_PTR CALLBACK optionsDialogProcedure(
     WPARAM wParam,
     LPARAM lParam) {
 
-    auto* settings = reinterpret_cast<audio::EncoderSettings*>(
+    auto* context = reinterpret_cast<OptionsDialogContext*>(
         GetWindowLongPtrW(dialog, DWLP_USER));
 
     switch (message) {
     case WM_INITDIALOG: {
-        settings = reinterpret_cast<audio::EncoderSettings*>(lParam);
+        context = reinterpret_cast<OptionsDialogContext*>(lParam);
         SetWindowLongPtrW(
             dialog,
             DWLP_USER,
-            reinterpret_cast<LONG_PTR>(settings));
+            reinterpret_cast<LONG_PTR>(context));
 
+        if (context == nullptr || context->settings == nullptr ||
+            context->showTextEditor == nullptr) {
+            return FALSE;
+        }
+
+        const auto& settings = *context->settings;
         const HWND channels = GetDlgItem(dialog, IDC_OUTPUT_CHANNELS);
         SendMessageW(channels, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Mono"));
         SendMessageW(channels, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Stereo"));
         SendMessageW(
             channels,
             CB_SETCURSEL,
-            settings->outputChannels == audio::ChannelLayout::Stereo ? 1 : 0,
+            settings.outputChannels == audio::ChannelLayout::Stereo ? 1 : 0,
             0);
 
         SetDlgItemInt(
             dialog,
             IDC_OUTPUT_SAMPLE_RATE,
-            settings->outputSampleRateHz,
+            settings.outputSampleRateHz,
             FALSE);
         SetDlgItemInt(
             dialog,
             IDC_OUTPUT_BITRATE,
-            settings->targetBitrateBps,
+            settings.targetBitrateBps,
             FALSE);
+
+        CheckDlgButton(
+            dialog,
+            IDC_SHOW_TEXT_EDITOR,
+            *context->showTextEditor ? BST_CHECKED : BST_UNCHECKED);
 
         return TRUE;
     }
@@ -50,7 +64,8 @@ INT_PTR CALLBACK optionsDialogProcedure(
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case IDOK: {
-            if (settings == nullptr) {
+            if (context == nullptr || context->settings == nullptr ||
+                context->showTextEditor == nullptr) {
                 EndDialog(dialog, IDCANCEL);
                 return TRUE;
             }
@@ -106,11 +121,13 @@ INT_PTR CALLBACK optionsDialogProcedure(
                 return TRUE;
             }
 
-            settings->outputChannels = selectedChannel == 1
+            context->settings->outputChannels = selectedChannel == 1
                 ? audio::ChannelLayout::Stereo
                 : audio::ChannelLayout::Mono;
-            settings->outputSampleRateHz = sampleRate;
-            settings->targetBitrateBps = bitrate;
+            context->settings->outputSampleRateHz = sampleRate;
+            context->settings->targetBitrateBps = bitrate;
+            *context->showTextEditor =
+                IsDlgButtonChecked(dialog, IDC_SHOW_TEXT_EDITOR) == BST_CHECKED;
 
             EndDialog(dialog, IDOK);
             return TRUE;
@@ -137,14 +154,17 @@ INT_PTR CALLBACK optionsDialogProcedure(
 INT_PTR showOptionsDialog(
     HINSTANCE instance,
     HWND owner,
-    audio::EncoderSettings& settings) {
+    audio::EncoderSettings& settings,
+    bool& showTextEditor) {
+
+    OptionsDialogContext context{&settings, &showTextEditor};
 
     return DialogBoxParamW(
         instance,
         MAKEINTRESOURCEW(IDD_OPTIONS),
         owner,
         optionsDialogProcedure,
-        reinterpret_cast<LPARAM>(&settings));
+        reinterpret_cast<LPARAM>(&context));
 }
 
 } // namespace spokenloom::app

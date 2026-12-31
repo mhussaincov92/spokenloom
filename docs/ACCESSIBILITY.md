@@ -1,0 +1,41 @@
+# Spokenloom accessibility checklist
+
+Accessibility is a release gate, not a polish task. Spokenloom must be usable without sight and without a mouse. A successful compiler run does not prove screen-reader accessibility.
+
+## Native control structure
+
+The main window hosts its controls in a native Win32 dialog template. The application message loop passes keyboard messages through the Windows dialog manager for the modeless dialog. This is intended to provide the same standard focus and label behaviour as the Options dialog.
+
+Use standard Windows controls only: menus, static labels, combo boxes, multiline edit controls, and push buttons. Avoid custom-painted controls for any task-critical interaction.
+
+The Options setting **Show the editable text area on the main window** controls whether the text editor appears. When it is off, users load source text through **File > Open text...**. The hidden editor continues to hold the loaded text for conversion; it is not part of the keyboard focus order while hidden.
+
+## Manual NVDA regression procedure
+
+Run this procedure on a supported Windows machine with NVDA enabled. Repeat it after changes to window layout, controls, menus, or focus handling.
+
+1. Launch Spokenloom. NVDA should announce the application window and move focus to the speech-voice selector. It must not report the selector as an unnamed control.
+2. Use Tab and Shift+Tab. The visible focus order should be speech voice, text editor, Create MP3, and Cancel conversion. Disabled controls must be announced as unavailable and skipped or handled according to normal Windows behaviour.
+3. Use the speech-voice selector with arrow keys. NVDA should announce the selected voice name and its provider (SAPI 5 or Windows OneCore). The selector itself must have the name “Speech voice”.
+4. Move to the text editor. NVDA should identify it as a multiline edit control with the name “Text to read”. Type, select, and review text using normal edit-control keyboard commands.
+5. Use Alt+F to open the File menu, then activate Open text. The standard file dialog must be keyboard-operable. After loading a file, NVDA should announce that the file loaded and whether the text editor is visible.
+6. Open File > Options. Tab through every control. Names, roles, current values, checkbox state, and validation messages must be announced. Escape or Cancel must leave settings unchanged.
+7. Toggle the editor setting off and accept. The text editor must disappear from the focus order. File > Open text must still load the document, and the status control must announce that the document is ready for conversion.
+8. Reopen Options, turn the editor back on, and accept. The text editor should reappear in the correct Tab order and retain the loaded text.
+9. Start a short conversion, then test the Cancel button. NVDA must announce conversion state, cancellation, and final result. Errors must be exposed through readable text and a standard message box.
+10. Repeat the test after resizing the window. Controls must remain visible, correctly labelled, and keyboard-reachable.
+
+## Required announcement behaviour
+
+- The application and main window have a meaningful title.
+- Every focusable control has a meaningful accessible name and standard Windows role.
+- The selected speech voice is distinguishable by provider and voice name; no generic or unnamed voice label is acceptable.
+- Focus must be visible and predictable. The first main-window focus target is the speech-voice selector.
+- Dynamic status text must notify accessibility clients when it changes.
+- Standard menu mnemonics and dialog keyboard behaviour must work.
+- Hiding the editor must remove it from the accessible focus sequence, not merely cover it visually.
+- Error, completion, cancellation, and validation feedback must be available as text, not colour alone.
+
+## Test status
+
+The automated Windows build checks compilation and resource integration only. It cannot certify NVDA output. Record manual NVDA testing separately before calling an accessibility milestone complete.

@@ -9,7 +9,8 @@ Spokenloom turns text into audiobooks using local speech engines and direct audi
 - Native Win32 application shell.
 - SAPI 5 and Windows OneCore voice discovery.
 - Provider names are shown next to discovered voices.
-- Plain-text editor and UTF-8 / UTF-16 little-endian TXT loading.
+- Plain-text editor can be shown on the main screen or hidden so text is loaded through File > Open text... (user setting in Options).
+- UTF-8 / UTF-16 little-endian TXT loading.
 - First SAPI 5 to MP3 conversion path using Windows Media Foundation.
 - Direct writing to the final MP3 destination; no intermediate WAV file.
 - Output options for mono/stereo, sample rate, and bitrate.
@@ -57,13 +58,15 @@ The first CI build targets Windows x64. Native ARM64 packaging is planned separa
 
 ## Accessibility
 
-Spokenloom uses standard Win32 menus, edit fields, combo boxes, buttons, and dialogs rather than custom-drawn controls. This is a starting point, not a substitute for testing with NVDA.
+Spokenloom's main controls live in a native Windows dialog template inside the application window. This gives Windows and screen readers standard dialog navigation and label relationships. The Options window is also a native dialog. The app uses ordinary Win32 combo boxes, edit fields, buttons, menus, and static text rather than custom-drawn widgets. This is a starting point, not a substitute for testing with NVDA.
 
 Every completed feature must be checked for:
 
 - Keyboard-only operation.
 - Correct control names, roles, values, and states in NVDA.
-- Predictable Tab and Shift+Tab order.
+- Predictable Tab and Shift+Tab order from the speech-voice selector through the visible controls.
+- Explicit labels for the speech voice selector and text editor.
+- Both editor display modes are operable without relying on the mouse.
 - Announcements for progress, completion, cancellation, and errors.
 - No mouse-only actions.
 
@@ -74,3 +77,6 @@ The MP3 encoder accepts only the sample rates and bitrates it actually supports.
 ## Licensing
 
 Third-party encoder libraries will be selected and reviewed before they are bundled. Their licences, notices, and any source/relinking obligations must be respected.
+
+
+See [the accessibility checklist](docs/ACCESSIBILITY.md) for the manual NVDA regression procedure and release gate.

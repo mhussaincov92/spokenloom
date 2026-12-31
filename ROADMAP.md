@@ -35,6 +35,12 @@ Channel layout and sample rate are first-class output settings, independent of w
 - Ogg Opus granule positions use a 48 kHz timebase. The OpusHead input sample-rate field is informational; it is not a promise that the compressed stream plays back at that exact rate.
 - If the user enters an unsupported Opus rate (for example 32,000 Hz), Spokenloom must explain the valid values and ask for a supported choice; do not silently replace it. (A future explicit resampler option may be offered, but it must show the effective encoder input rate.)
 
+## Accessibility remediation (2026-12-31)
+
+The main screen has been moved into a native Win32 dialog template, rather than relying on unrelated child controls hosted directly by a normal window. The modeless dialog is processed by the Windows dialog manager so standard Tab, Shift+Tab, and mnemonic handling are available. Its speech-voice and text-editor controls have explicit dialog labels. Options now includes a setting to show or hide the main text editor; when hidden, users load source text through File > Open text....
+
+**Validation status:** the Windows build is the automated gate. Full acceptance remains pending hands-on NVDA testing of control names, roles, values, focus order, both editor modes, menu access, and status announcements. See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md). Do not treat the feature as accessibility-complete until that manual check passes.
+
 ## Milestone 0 — Foundation and architecture
 
 - Establish the native Windows application structure and build system.
@@ -47,12 +53,14 @@ Channel layout and sample rate are first-class output settings, independent of w
 - Represent output channel layout and sample rate as explicit settings in the common audio format contract.
 - Add reusable, tested sample-rate conversion and channel-mapping stages; keep the requested output format separate from each provider's native PCM format.
 - Define cancellation, error propagation, finalisation, and partial-file cleanup behaviour.
-- Establish an NVDA-first accessibility checklist and automated/manual test approach.
+- Establish an NVDA-first accessibility checklist and automated/manual test approach (see docs/ACCESSIBILITY.md).
+- Host the main controls in a native dialog template and use Windows dialog-manager navigation so screen readers receive standard labelled controls.
 - Keep settings in the application GUI; do not introduce a separate configuration file.
 
 **Acceptance criteria**
 - The application can be operated using the keyboard alone.
-- NVDA can identify controls, their labels, roles, values, and states.
+- NVDA can identify controls, their labels, roles, values, and states in both text-editor display modes.
+- The user can choose in Options whether the editor is shown; when hidden, File > Open text remains the source-loading route.
 - Progress, completion, cancellation, and errors are announced accessibly.
 - The architecture can connect a speech source to an encoder without writing intermediate audio to disk.
 
@@ -192,6 +200,7 @@ These apply to every milestone:
 
 - NVDA-first operation and complete keyboard access.
 - No unlabeled controls, inaccessible custom widgets, or mouse-only workflows.
+- The main-window accessibility structure and both editor modes pass the manual NVDA regression checklist.
 - Bounded-memory streaming; never buffer an entire audiobook in RAM.
 - User-selected encoder bitrates and quality settings are honoured exactly when the selected codec permits them; genuine technical limits are explained, never silently hidden.
 - User-selected mono/stereo layout and sample rate are honoured when supported; any required sample-rate/channel conversion is visible, and unsupported values are explained rather than silently changed.
