@@ -53,7 +53,12 @@ int wmain() {
             defaults.showTextEditor &&
             defaults.sapiRateAdjustment == 0 &&
             defaults.defaultOutputDirectory.empty() &&
-            defaults.preferredVoiceId.empty(),
+            defaults.preferredVoiceId.empty() &&
+            !defaults.openAiCompatibleSpeech.enabled &&
+            defaults.openAiCompatibleSpeech.baseUrl.empty() &&
+            defaults.openAiCompatibleSpeech.model.empty() &&
+            defaults.openAiCompatibleSpeech.voice.empty() &&
+            defaults.openAiCompatibleSpeech.speed == 1.0,
         L"A missing preferences key uses safe application defaults.") && passed;
 
     spokenloom::app::UserPreferences expected;
@@ -71,6 +76,13 @@ int wmain() {
         spokenloom::speech::SpeechEngineKind::WindowsOneCore;
     expected.preferredVoiceId =
         L"Probe\\WindowsOneCore\\VoiceToken";
+    expected.openAiCompatibleSpeech.enabled = true;
+    expected.openAiCompatibleSpeech.baseUrl = L"http://127.0.0.1:8880/v1";
+    expected.openAiCompatibleSpeech.model = L"kokoro";
+    expected.openAiCompatibleSpeech.voice = L"bf_george";
+    expected.openAiCompatibleSpeech.instructions = L"Read British English clearly.";
+    expected.openAiCompatibleSpeech.sendSpeed = true;
+    expected.openAiCompatibleSpeech.speed = 0.85;
 
     const bool saveSucceeded = spokenloom::app::saveUserPreferences(
         expected, error, kTestKey);
@@ -96,7 +108,21 @@ int wmain() {
             actual.defaultOutputDirectory ==
                 expected.defaultOutputDirectory &&
             actual.preferredVoiceEngine == expected.preferredVoiceEngine &&
-            actual.preferredVoiceId == expected.preferredVoiceId,
+            actual.preferredVoiceId == expected.preferredVoiceId &&
+            actual.openAiCompatibleSpeech.enabled ==
+                expected.openAiCompatibleSpeech.enabled &&
+            actual.openAiCompatibleSpeech.baseUrl ==
+                expected.openAiCompatibleSpeech.baseUrl &&
+            actual.openAiCompatibleSpeech.model ==
+                expected.openAiCompatibleSpeech.model &&
+            actual.openAiCompatibleSpeech.voice ==
+                expected.openAiCompatibleSpeech.voice &&
+            actual.openAiCompatibleSpeech.instructions ==
+                expected.openAiCompatibleSpeech.instructions &&
+            actual.openAiCompatibleSpeech.sendSpeed ==
+                expected.openAiCompatibleSpeech.sendSpeed &&
+            std::abs(actual.openAiCompatibleSpeech.speed -
+                expected.openAiCompatibleSpeech.speed) < 0.001,
         L"Output format, channels, rate, bitrate, editor toggle, folder and voice ID survive a restart round-trip.") && passed;
 
     HKEY key = nullptr;
@@ -112,7 +138,9 @@ int wmain() {
             writeTestDword(key, L"OutputSampleRateHz", 123U) &&
             writeTestDword(key, L"TargetBitrateBps", 0U) &&
             writeTestDword(key, L"ShowTextEditor", 7U) &&
-            writeTestDword(key, L"SapiRateAdjustment", 99U);
+            writeTestDword(key, L"SapiRateAdjustment", 99U) &&
+            writeTestDword(key, L"OpenAiSpeechEnabled", 7U) &&
+            writeTestDword(key, L"OpenAiSpeechSpeedMilli", 9999U);
         RegCloseKey(key);
 
         spokenloom::app::UserPreferences recovered;
@@ -128,7 +156,9 @@ int wmain() {
                 recovered.encoderSettings.outputSampleRateHz == 48'000U &&
                 recovered.encoderSettings.targetBitrateBps == 128'000U &&
                 recovered.showTextEditor &&
-                recovered.sapiRateAdjustment == 0,
+                recovered.sapiRateAdjustment == 0 &&
+                !recovered.openAiCompatibleSpeech.enabled &&
+                recovered.openAiCompatibleSpeech.speed == 1.0,
             L"Invalid or out-of-range registry values safely fall back to defaults.") && passed;
     } else {
         passed = check(

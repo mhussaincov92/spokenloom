@@ -3,6 +3,7 @@
 #include <windows.h>
 
 #include <string>
+#include <cmath>
 
 namespace spokenloom::app {
 namespace {
@@ -195,11 +196,26 @@ bool loadUserPreferences(
     const DWORD voiceEngine = readDword(
         key, L"PreferredVoiceEngine",
         static_cast<DWORD>(speech::SpeechEngineKind::Sapi5));
-    if (voiceEngine <= static_cast<DWORD>(speech::SpeechEngineKind::WindowsOneCore)) {
+    if (voiceEngine <= static_cast<DWORD>(speech::SpeechEngineKind::OpenAiCompatible)) {
         preferences.preferredVoiceEngine =
             static_cast<speech::SpeechEngineKind>(voiceEngine);
     }
     preferences.preferredVoiceId = readString(key, L"PreferredVoiceId");
+
+    auto& openAiSpeech = preferences.openAiCompatibleSpeech;
+    openAiSpeech.enabled =
+        readDword(key, L"OpenAiSpeechEnabled", 0U) == 1U;
+    openAiSpeech.baseUrl = readString(key, L"OpenAiSpeechBaseUrl");
+    openAiSpeech.model = readString(key, L"OpenAiSpeechModel");
+    openAiSpeech.voice = readString(key, L"OpenAiSpeechVoice");
+    openAiSpeech.instructions = readString(key, L"OpenAiSpeechInstructions");
+    openAiSpeech.sendSpeed =
+        readDword(key, L"OpenAiSpeechSendSpeed", 0U) == 1U;
+    const DWORD speedMilli =
+        readDword(key, L"OpenAiSpeechSpeedMilli", 1000U);
+    if (speedMilli >= 250U && speedMilli <= 4000U) {
+        openAiSpeech.speed = static_cast<double>(speedMilli) / 1000.0;
+    }
 
     RegCloseKey(key);
     return true;
@@ -266,7 +282,41 @@ bool saveUserPreferences(
         writeString(
             key,
             L"PreferredVoiceId",
-            preferences.preferredVoiceId);
+            preferences.preferredVoiceId) &&
+        writeDword(
+            key,
+            L"OpenAiSpeechEnabled",
+            preferences.openAiCompatibleSpeech.enabled ? 1U : 0U) &&
+        writeString(
+            key,
+            L"OpenAiSpeechBaseUrl",
+            preferences.openAiCompatibleSpeech.baseUrl) &&
+        writeString(
+            key,
+            L"OpenAiSpeechModel",
+            preferences.openAiCompatibleSpeech.model) &&
+        writeString(
+            key,
+            L"OpenAiSpeechVoice",
+            preferences.openAiCompatibleSpeech.voice) &&
+        writeString(
+            key,
+            L"OpenAiSpeechInstructions",
+            preferences.openAiCompatibleSpeech.instructions) &&
+        writeDword(
+            key,
+            L"OpenAiSpeechSendSpeed",
+            preferences.openAiCompatibleSpeech.sendSpeed ? 1U : 0U) &&
+        writeDword(
+            key,
+            L"OpenAiSpeechSpeedMilli",
+            static_cast<DWORD>(
+                std::lround(
+                    std::isfinite(preferences.openAiCompatibleSpeech.speed) &&
+                    preferences.openAiCompatibleSpeech.speed >= 0.25 &&
+                    preferences.openAiCompatibleSpeech.speed <= 4.0
+                        ? preferences.openAiCompatibleSpeech.speed * 1000.0
+                        : 1000.0)));
 
     RegCloseKey(key);
 

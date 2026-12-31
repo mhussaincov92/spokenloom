@@ -5,6 +5,7 @@
 #include "../audio/EncoderSettings.h"
 #include "../speech/VoiceInfo.h"
 #include "../speech/SapiRateAdjustment.h"
+#include "../speech/OpenAiCompatibleSpeechSettings.h"
 
 namespace spokenloom::app {
 
@@ -16,6 +17,7 @@ struct UserPreferences {
     speech::SpeechEngineKind preferredVoiceEngine{
         speech::SpeechEngineKind::Sapi5};
     std::wstring preferredVoiceId;
+    speech::OpenAiCompatibleSpeechSettings openAiCompatibleSpeech;
 };
 
 // Preferences are stored per Windows user in the registry. Passing a

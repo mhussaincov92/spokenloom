@@ -6,7 +6,8 @@ namespace spokenloom::speech {
 
 enum class SpeechEngineKind {
     Sapi5,
-    WindowsOneCore
+    WindowsOneCore,
+    OpenAiCompatible
 };
 
 struct SpeechVoiceInfo {
