@@ -14,6 +14,27 @@ This roadmap records the intended direction. It is not a promise that every plan
 6. **Separate speech engines from encoders.** Speech providers supply audio; encoder backends turn that audio into output files. Adding a new provider must not require rewriting the output pipeline, and adding a codec must not require rewriting the speech providers.
 7. **Be honest about compatibility and licensing.** Each bundled library, codec, speech model, and service must be checked for its redistribution terms and actual platform support.
 
+## Audio output controls: channels and sample rate
+
+Channel layout and sample rate are first-class output settings, independent of which speech provider is selected.
+
+- Allow the user to choose **Mono** or **Stereo** output.
+- Explain the trade-off: mono is usually suitable for narration and can reduce data/bitrate needs; stereo is useful for preserving stereo sources, spatial/panned content, or deliberate two-channel output.
+- When a mono source is exported as stereo, document that the default conversion duplicates the mono signal to left and right (dual mono); it does not invent spatial audio. Do not silently discard stereo channels when the user requests stereo.
+- Allow a user-entered custom sample rate in Hz, in addition to useful presets.
+- Explain that higher rates can preserve more high-frequency bandwidth when it exists in the source, while lower rates can reduce bandwidth/size; upsampling cannot recreate detail that was not present in the source.
+- Keep the user-selected channel count and sample rate visible. Validate them against the selected encoder's real capabilities, never silently clamp or substitute values.
+- If a source provider supplies a different sample rate or channel count, use an explicit, documented resampling/channel-conversion stage before encoding. Report the actual output format.
+- Expose codec-specific supported rates and channel counts in the UI. Do not imply every codec supports every custom value.
+
+### Opus-specific behaviour
+
+- Default Opus encoder input rate: **48,000 Hz**.
+- libopus encoder input rates: **8,000, 12,000, 16,000, 24,000, and 48,000 Hz** only.
+- libopus accepts **one or two channels** (mono or stereo).
+- Ogg Opus granule positions use a 48 kHz timebase. The OpusHead input sample-rate field is informational; it is not a promise that the compressed stream plays back at that exact rate.
+- If the user enters an unsupported Opus rate (for example 32,000 Hz), Spokenloom must explain the valid values and ask for a supported choice; do not silently replace it. (A future explicit resampler option may be offered, but it must show the effective encoder input rate.)
+
 ## Milestone 0 — Foundation and architecture
 
 - Establish the native Windows application structure and build system.
@@ -23,6 +44,8 @@ This roadmap records the intended direction. It is not a promise that every plan
 - Define a streaming encoder interface that accepts audio incrementally and writes the final container.
 - Keep provider discovery separate from provider capability detection: list discovered models, but clearly identify which ones actually support speech generation.
 - Use bounded buffers and 64-bit counters/file offsets throughout the pipeline.
+- Represent output channel layout and sample rate as explicit settings in the common audio format contract.
+- Add reusable, tested sample-rate conversion and channel-mapping stages; keep the requested output format separate from each provider's native PCM format.
 - Define cancellation, error propagation, finalisation, and partial-file cleanup behaviour.
 - Establish an NVDA-first accessibility checklist and automated/manual test approach.
 - Keep settings in the application GUI; do not introduce a separate configuration file.
@@ -42,6 +65,7 @@ MP3 is the first encoder because it is widely supported and easy for users to te
 - Select an output path and create an MP3 file.
 - Stream speech audio through bounded memory buffers directly into the MP3 encoder.
 - Offer convenient MP3 bitrate/quality presets plus custom encoder values wherever the MP3 encoder supports them.
+- Expose mono/stereo output and a user-entered sample rate in Hz, subject to the actual MP3 encoder's supported combinations.
 - Do not silently raise, lower, or otherwise change a user's selected bitrate. Reject only values the selected encoder cannot represent, and explain the actual technical limit.
 - Report progress, allow cancellation, and handle disk-full or encoder failures safely.
 - Preserve useful metadata where practical.
@@ -62,6 +86,9 @@ Add Opus as the second encoder, normally in an Ogg container (commonly using the
 
 - Stream incoming audio into libopus and the Ogg muxing layer.
 - Provide convenient presets and a custom Opus bitrate field, including unusually low or high values within the encoder's actual supported range.
+- Provide an explicit mono/stereo selector; default to mono for speech-oriented output, while allowing stereo.
+- Default to a 48,000 Hz Opus encoder input rate and allow custom entry, validating against libopus's supported input rates of 8,000, 12,000, 16,000, 24,000, or 48,000 Hz.
+- Explain that Opus uses a 48 kHz Ogg granule-position timebase even when the encoder input rate is lower.
 - Pass the requested bitrate through unchanged; do not silently substitute a preferred value. Explain likely quality consequences without blocking the user's choice.
 - Finalise Ogg pages and stream metadata correctly on successful completion.
 - Keep the same speech-provider interface and bounded-buffer design used by MP3.
@@ -165,6 +192,7 @@ These apply to every milestone:
 - No unlabeled controls, inaccessible custom widgets, or mouse-only workflows.
 - Bounded-memory streaming; never buffer an entire audiobook in RAM.
 - User-selected encoder bitrates and quality settings are honoured exactly when the selected codec permits them; genuine technical limits are explained, never silently hidden.
+- User-selected mono/stereo layout and sample rate are honoured when supported; any required sample-rate/channel conversion is visible, and unsupported values are explained rather than silently changed.
 - No intermediate WAV on disk in compressed-output workflows.
 - 64-bit file-size accounting and large-output tests.
 - Reliable cancellation, error reporting, and output finalisation.
@@ -173,6 +201,9 @@ These apply to every milestone:
 - Dependencies and model licences are reviewed before bundling or distribution.
 
 ## Reference projects and technical reading
+
+- [Opus encoder API](https://opus-codec.org/docs/opus_api-1.6/group__opus__encoder.html) — supported encoder input rates and one/two-channel input.
+- [Ogg Opus RFC 7845](https://www.rfc-editor.org/rfc/rfc7845) — Ogg Opus header sample-rate field and 48 kHz granule-position timebase.
 
 These are references for investigation, not dependencies and not code to copy:
 
