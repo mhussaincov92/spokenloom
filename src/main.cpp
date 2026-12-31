@@ -18,6 +18,7 @@
 
 #include "app/OptionsDialog.h"
 #include "app/UserPreferences.h"
+#include "app/ThirdPartyNoticesDialog.h"
 #include "app/resource.h"
 #include "audio/EncoderSettings.h"
 #include "audio/ConversionMetrics.h"
@@ -553,6 +554,18 @@ HMENU createApplicationMenu() {
     AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(fileMenu, MF_STRING, IDM_FILE_EXIT, L"E&xit");
     AppendMenuW(mainMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(fileMenu), L"&File");
+
+    HMENU helpMenu = CreatePopupMenu();
+    if (helpMenu == nullptr) {
+        DestroyMenu(mainMenu);
+        return nullptr;
+    }
+    AppendMenuW(
+        helpMenu,
+        MF_STRING,
+        IDM_HELP_THIRD_PARTY_NOTICES,
+        L"&Third-party licences...");
+    AppendMenuW(mainMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(helpMenu), L"&Help");
 
     return mainMenu;
 }
@@ -1462,6 +1475,13 @@ LRESULT CALLBACK mainWindowProcedure(
 
         case IDM_FILE_EXIT:
             SendMessageW(window, WM_CLOSE, 0, 0);
+            return 0;
+
+        case IDM_HELP_THIRD_PARTY_NOTICES:
+            spokenloom::app::showThirdPartyNoticesDialog(
+                g_instance,
+                window);
+            focusMainEntryPoint();
             return 0;
 
         default:

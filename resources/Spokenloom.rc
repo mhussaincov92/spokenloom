@@ -81,3 +81,17 @@ BEGIN
     LTEXT           "Discovering installed speech voices...",
                     IDC_STATUS_TEXT, 8, 336, 480, 30
 END
+
+IDD_THIRD_PARTY_NOTICES DIALOGEX 0, 0, 520, 380
+STYLE DS_SETFONT | DS_MODALFRAME | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Third-party licences"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT           "These notices cover PDFium and the third-party components bundled with it.",
+                    -1, 8, 8, 504, 18
+    LTEXT           "&Licence notices:", -1, 8, 30, 120, 12
+    EDITTEXT        IDC_THIRD_PARTY_NOTICES_TEXT, 8, 46, 504, 292,
+                    ES_LEFT | ES_MULTILINE | ES_AUTOVSCROLL | ES_READONLY |
+                    ES_NOHIDESEL | WS_VSCROLL | WS_HSCROLL | WS_TABSTOP
+    DEFPUSHBUTTON   "&Close", IDOK, 464, 350, 48, 18
+END
