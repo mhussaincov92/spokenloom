@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <system_error>
 #include <cwchar>
+#include <cstring>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
