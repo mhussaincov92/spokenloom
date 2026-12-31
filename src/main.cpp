@@ -125,7 +125,7 @@ void updateVoiceStatus(
     std::wstring message =
         L"Speech voices found: " + std::to_wstring(sapiCount) +
         L" SAPI 5; " + std::to_wstring(oneCoreCount) +
-        L" Windows OneCore. MP3 export currently uses SAPI 5.";
+        L" Windows OneCore. MP3 and Opus export currently use SAPI 5.";
 
     if (!discoveryNote.empty()) {
         message += L" ";
