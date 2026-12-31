@@ -12,7 +12,7 @@ struct EncoderSettings {
 
     // Zero means that the encoder should use its own default until the
     // user selects a preset or enters a custom bitrate.
-    std::uint32_t targetBitrateBps{0};
+    std::uint32_t targetBitrateBps{128'000};
 
     [[nodiscard]] constexpr AudioFormat outputFormat() const noexcept {
         return AudioFormat{
