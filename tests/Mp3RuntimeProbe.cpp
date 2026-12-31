@@ -7,6 +7,7 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <system_error>
 #include <cwchar>
 #include <filesystem>
 #include <iomanip>
@@ -444,10 +445,11 @@ bool runProductMp3Case(
         return false;
     }
 
-    std::error_code ignored;
-    const auto size = std::filesystem::file_size(destination, ignored);
-    std::filesystem::remove(destination, ignored);
-    if (ignored || size == 0) {
+    std::error_code sizeError;
+    const auto size = std::filesystem::file_size(destination, sizeError);
+    std::error_code removeError;
+    std::filesystem::remove(destination, removeError);
+    if (sizeError || removeError || size == 0) {
         std::wcerr << L"MP3 test output was empty or could not be inspected.\n";
         return false;
     }
