@@ -47,7 +47,6 @@ std::vector<spokenloom::speech::SpeechVoiceInfo> g_voices;
 std::thread g_worker;
 std::stop_source g_stopSource;
 bool g_isConverting = false;
-bool g_closeWhenFinished = false;
 bool g_showTextEditor = true;
 
 struct ConversionCompletion {
@@ -64,12 +63,14 @@ std::wstring channelName(spokenloom::audio::ChannelLayout channels) {
 }
 
 std::wstring voiceLabel(const spokenloom::speech::SpeechVoiceInfo& voice) {
-    const wchar_t* provider =
-        voice.engine == spokenloom::speech::SpeechEngineKind::Sapi5
-            ? L"SAPI 5"
-            : L"Windows OneCore";
+    if (voice.engine == spokenloom::speech::SpeechEngineKind::Sapi5) {
+        if (!voice.vendor.empty()) {
+            return L"SAPI 5 (" + voice.vendor + L"): " + voice.displayName;
+        }
+        return L"SAPI 5: " + voice.displayName;
+    }
 
-    return std::wstring(provider) + L": " + voice.displayName;
+    return L"Windows OneCore: " + voice.displayName;
 }
 
 std::wstring utf8ToWide(const std::string& value) {
@@ -607,7 +608,6 @@ void beginMp3Conversion(HWND window) {
     const auto settings = g_settings;
 
     g_isConverting = true;
-    g_closeWhenFinished = false;
     setConversionControls(true);
     startProgressIndicator();
     if (g_cancelButton != nullptr) {
@@ -616,7 +616,9 @@ void beginMp3Conversion(HWND window) {
 
     setStatus(
         L"Generating speech and encoding the MP3 with " +
-        selectedVoice.displayName +
+        (selectedVoice.vendor.empty()
+            ? selectedVoice.displayName
+            : selectedVoice.vendor + L" — " + selectedVoice.displayName) +
         L". Progress will update as text segments are completed.");
 
     g_worker = std::thread(
@@ -922,9 +924,10 @@ LRESULT CALLBACK mainWindowProcedure(
             }
         }
 
-        if (g_closeWhenFinished) {
-            DestroyWindow(window);
-        }
+        // The completion MessageBox can return focus to the Cancel button,
+        // which has just been disabled. Move focus back inside the modeless
+        // dialog so IsDialogMessage continues to process Tab and Shift+Tab.
+        focusMainEntryPoint();
         return 0;
     }
 
@@ -941,11 +944,14 @@ LRESULT CALLBACK mainWindowProcedure(
 
     case WM_CLOSE:
         if (g_isConverting) {
-            g_closeWhenFinished = true;
+            // Treat a close request during conversion as Cancel, but keep the
+            // main window open. The user can close it again once cancellation
+            // has completed; an accidental close must not discard the screen.
             g_stopSource.request_stop();
             setStatus(
-                L"Closing after the current speech segment stops and the "
-                L"incomplete output is removed.");
+                L"Cancellation requested. Spokenloom will remain open after "
+                L"the current speech segment stops and the incomplete output "
+                L"is removed.");
             return 0;
         }
         DestroyWindow(window);
