@@ -26,6 +26,7 @@
 #include "audio/Sapi5ToOpus.h"
 #include "documents/DocumentReader.h"
 #include "speech/VoiceCatalog.h"
+#include "speech/SapiRateAdjustment.h"
 
 namespace {
 
@@ -49,6 +50,7 @@ HWND g_statusText = nullptr;
 HWND g_progressLabel = nullptr;
 HWND g_progressBar = nullptr;
 int g_lastAnnouncedProgress = -10;
+int g_sapiRateAdjustment = spokenloom::speech::kDefaultSapiRateAdjustment;
 
 spokenloom::audio::EncoderSettings g_settings{};
 std::vector<spokenloom::speech::SpeechVoiceInfo> g_voices;
@@ -823,6 +825,8 @@ void beginAudioConversion(HWND window) {
     text.resize(static_cast<std::size_t>(textLength));
 
     const auto settings = g_settings;
+    const int sapiRateAdjustment =
+        spokenloom::speech::clampSapiRateAdjustment(g_sapiRateAdjustment);
     std::wstring destination;
     if (!g_defaultOutputDirectory.empty()) {
         std::filesystem::path automaticDestination;
@@ -877,7 +881,7 @@ void beginAudioConversion(HWND window) {
 
     g_worker = std::thread(
         [window, selectedVoice, text = std::move(text),
-         destination, settings, stopToken]() mutable {
+         destination, settings, sapiRateAdjustment, stopToken]() mutable {
 
             auto completion = std::make_unique<ConversionCompletion>();
             completion->destination = destination;
@@ -910,6 +914,7 @@ void beginAudioConversion(HWND window) {
                     text,
                     std::filesystem::path(destination),
                     settings,
+                    sapiRateAdjustment,
                     stopToken,
                     progress,
                     error,
@@ -920,6 +925,7 @@ void beginAudioConversion(HWND window) {
                     text,
                     std::filesystem::path(destination),
                     settings,
+                    sapiRateAdjustment,
                     stopToken,
                     progress,
                     error,
@@ -1019,6 +1025,8 @@ void beginBatchConversion(HWND window) {
     }
 
     const auto settings = g_settings;
+    const int sapiRateAdjustment =
+        spokenloom::speech::clampSapiRateAdjustment(g_sapiRateAdjustment);
     const std::wstring defaultOutputDirectory = g_defaultOutputDirectory;
     g_stopSource = std::stop_source{};
     const std::stop_token stopToken = g_stopSource.get_token();
@@ -1043,6 +1051,7 @@ void beginBatchConversion(HWND window) {
          files = std::move(files),
          selectedVoice,
          settings,
+         sapiRateAdjustment,
          defaultOutputDirectory,
          stopToken]() mutable {
 
@@ -1153,6 +1162,7 @@ void beginBatchConversion(HWND window) {
                                     documentText,
                                     destinationPath,
                                     settings,
+                                    sapiRateAdjustment,
                                     stopToken,
                                     progress,
                                     conversionError,
@@ -1163,6 +1173,7 @@ void beginBatchConversion(HWND window) {
                                     documentText,
                                     destinationPath,
                                     settings,
+                                    sapiRateAdjustment,
                                     stopToken,
                                     progress,
                                     conversionError,

@@ -62,6 +62,7 @@ bool createSapi5Opus(
     std::wstring_view text,
     const std::filesystem::path& destination,
     const EncoderSettings& settings,
+    int sapiRateAdjustment,
     std::stop_token stopToken,
     std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
     std::string& error,
@@ -81,6 +82,7 @@ bool createSapi5Opus(
     speech::Sapi5SpeechProvider provider(voice);
     speech::SpeechRequest request{
         settings.outputFormat(),
+        speech::clampSapiRateAdjustment(sapiRateAdjustment),
         std::move(progress)
     };
 

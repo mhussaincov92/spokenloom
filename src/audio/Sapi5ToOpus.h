@@ -18,6 +18,7 @@ namespace spokenloom::audio {
     std::wstring_view text,
     const std::filesystem::path& destination,
     const EncoderSettings& settings,
+    int sapiRateAdjustment,
     std::stop_token stopToken,
     std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
     std::string& error,

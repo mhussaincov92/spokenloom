@@ -9,6 +9,7 @@
 #include <string_view>
 
 #include "../audio/AudioFormat.h"
+#include "SapiRateAdjustment.h"
 
 namespace spokenloom::speech {
 
@@ -33,6 +34,7 @@ struct SpeechProviderInfo {
 
 struct SpeechRequest {
     audio::AudioFormat outputFormat;
+    int sapiRateAdjustment{kDefaultSapiRateAdjustment};
 
     // Called after a source-text segment has been synthesized and delivered
     // to the audio sink. The callback must be safe to invoke from the worker.
