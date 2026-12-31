@@ -19,7 +19,9 @@ This roadmap records the intended direction. It is not a promise that every plan
 - Establish the native Windows application structure and build system.
 - Choose a lean native implementation, initially targeting C++ and the Windows API.
 - Define a speech-provider interface that can deliver audio incrementally.
+- Define one common audio-stream contract (PCM sample format, sample rate, channel count, and bounded buffers) shared by every speech provider.
 - Define a streaming encoder interface that accepts audio incrementally and writes the final container.
+- Keep provider discovery separate from provider capability detection: list discovered models, but clearly identify which ones actually support speech generation.
 - Use bounded buffers and 64-bit counters/file offsets throughout the pipeline.
 - Define cancellation, error propagation, finalisation, and partial-file cleanup behaviour.
 - Establish an NVDA-first accessibility checklist and automated/manual test approach.
@@ -39,7 +41,8 @@ MP3 is the first encoder because it is widely supported and easy for users to te
 - Accept pasted text and load plain-text files.
 - Select an output path and create an MP3 file.
 - Stream speech audio through bounded memory buffers directly into the MP3 encoder.
-- Offer a small, understandable set of MP3 quality/bitrate choices.
+- Offer convenient MP3 bitrate/quality presets plus custom encoder values wherever the MP3 encoder supports them.
+- Do not silently raise, lower, or otherwise change a user's selected bitrate. Reject only values the selected encoder cannot represent, and explain the actual technical limit.
 - Report progress, allow cancellation, and handle disk-full or encoder failures safely.
 - Preserve useful metadata where practical.
 
@@ -58,7 +61,8 @@ MP3 is the first encoder because it is widely supported and easy for users to te
 Add Opus as the second encoder, normally in an Ogg container (commonly using the `.opus` extension).
 
 - Stream incoming audio into libopus and the Ogg muxing layer.
-- Provide sensible quality/bitrate controls with plain-language descriptions.
+- Provide convenient presets and a custom Opus bitrate field, including unusually low or high values within the encoder's actual supported range.
+- Pass the requested bitrate through unchanged; do not silently substitute a preferred value. Explain likely quality consequences without blocking the user's choice.
 - Finalise Ogg pages and stream metadata correctly on successful completion.
 - Keep the same speech-provider interface and bounded-buffer design used by MP3.
 
@@ -78,6 +82,8 @@ Expand format support through independent encoder modules. Candidate formats, su
 - **Containers:** Ogg variants, M4A, M4B, and other practical audiobook containers.
 
 Ogg is a container, not a codec: it may carry codecs such as Opus, Vorbis, or FLAC. M4B should be a properly muxed audiobook file with chapter metadata, not merely an M4A file renamed.
+
+Provide codec-specific presets and custom bitrate/quality controls wherever the underlying encoder supports them. The user controls the quality/size trade-off, including deliberately extreme settings. Enforce only real codec/API constraints; never silently clamp or replace a requested value.
 
 Prioritise formats that can be encoded incrementally and finalised without a temporary audio file. Do not bundle a format merely to increase a checklist count: reliability, accessibility, legal redistribution, and executable size matter more.
 
@@ -105,20 +111,28 @@ AI voices are a future extension, not a dependency for the first usable version.
 
 ### Potential Ollama integration
 
-Investigate an optional provider for locally hosted speech models through Ollama. The current Ollama OpenAI-compatible speech endpoint documents streamed responses and a raw `pcm` response format. Spokenloom could consume raw PCM and pass it straight to the same encoder interface used by SAPI, avoiding a WAV staging file.
+Implement an optional Ollama/OpenAI-compatible speech provider. Ollama is the model host and speech service: it exposes installed models and generates speech audio. Spokenloom remains responsible for document handling, chunking, progress, cancellation, and encoding the returned audio into the user's chosen output format.
+
+- Detect the configured Ollama server (default local endpoint `http://localhost:11434`) and test connectivity.
+- Query `/v1/models` and display every model ID exposed by the server.
+- For Ollama, enrich the model list using `/api/show` capability information. Label models that advertise `speech` as speech-capable and show their available voices. Keep non-speech or unverified models visible but clearly marked; do not imply that every installed model can generate speech.
+- Use the OpenAI-compatible `/v1/audio/speech` endpoint for supported models.
+- Request `response_format: pcm` and consume the streamed 16-bit little-endian, mono, 24 kHz PCM bytes directly into Spokenloom's common audio-stream interface and selected encoder. Do not request or stage a WAV file.
+- Support model and voice selection. Detect unsupported request fields and report server/model errors clearly rather than silently ignoring settings.
+- Treat generic OpenAI-compatible servers as capability-based integrations: `/v1/models` discovery alone does not prove that a server implements `/v1/audio/speech` or supports a particular model/voice. Probe and label capabilities before offering conversion.
 
 Potential investigation areas:
 
-- Discover the local Ollama service and available speech-capable models.
+- Discover the local Ollama service, enumerate every model exposed by `/v1/models`, and identify speech-capable models through model capability metadata where available.
 - Explore Phonon and LFM3-Audio, along with future compatible speech models.
 - Discover available voices and model capabilities where the server exposes them.
 - Split long books into sensible text chunks while preserving paragraph and sentence boundaries.
-- Stream each returned PCM segment directly into the selected encoder.
+- Request streamed raw PCM (`response_format: pcm`) and pass each returned PCM segment directly into the selected encoder.
 - Handle model start-up delays, connection loss, server errors, cancellation, and incomplete streams.
 - Clearly show whether audio is being generated locally or sent to a separately configured server.
 - Keep any network connection optional and user-configured; never expose a local model server to the public internet by default.
 
-The current Ollama speech API documents a 4,096-character input limit and currently documents `wav` and `pcm` response formats. Use raw PCM for the direct-encoder path when supported. Do not assume that every model, Ollama version, or Windows installation exposes identical capabilities; detect and test them.
+The current Ollama speech API documents a 4,096-character input limit per request and `wav` or `pcm` response formats. PCM is documented as 16-bit little-endian, mono, 24 kHz. Use raw PCM for the direct-encoder path. Split longer books at sensible paragraph and sentence boundaries while preserving exact source text. Do not assume that every model, Ollama version, or OpenAI-compatible server exposes identical capabilities; detect and test them.
 
 ### Other compatible providers
 
@@ -150,6 +164,7 @@ These apply to every milestone:
 - NVDA-first operation and complete keyboard access.
 - No unlabeled controls, inaccessible custom widgets, or mouse-only workflows.
 - Bounded-memory streaming; never buffer an entire audiobook in RAM.
+- User-selected encoder bitrates and quality settings are honoured exactly when the selected codec permits them; genuine technical limits are explained, never silently hidden.
 - No intermediate WAV on disk in compressed-output workflows.
 - 64-bit file-size accounting and large-output tests.
 - Reliable cancellation, error reporting, and output finalisation.
