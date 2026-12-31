@@ -17,7 +17,7 @@ BEGIN
     EDITTEXT        IDC_OUTPUT_SAMPLE_RATE, 104, 62, 100, 16,
                     ES_AUTOHSCROLL | ES_NUMBER | WS_TABSTOP
 
-    LTEXT           "The Windows MP3 encoder supports 32000, 44100, and 48000 Hz. Other rates are rejected, not silently resampled.",
+    LTEXT           "The Windows MP3 encoder accepts specific MPEG rates from 8000 to 48000 Hz. Unsupported rates are rejected, not silently resampled.",
                     IDC_SAMPLE_RATE_HELP, 8, 86, 312, 24
 
     LTEXT           "Target bitrate (bps):", -1, 8, 119, 92, 12
