@@ -554,7 +554,7 @@ void beginAudioConversion(HWND window) {
 
     if (selectedItem == CB_ERR) {
         MessageBoxW(window, L"Select an installed SAPI 5 voice first.",
-                    L"Create MP3", MB_OK | MB_ICONWARNING);
+                    L"Create audio", MB_OK | MB_ICONWARNING);
         SetFocus(g_voiceCombo);
         return;
     }
@@ -691,7 +691,7 @@ void beginAudioConversion(HWND window) {
                     L" has been saved to:\n" + destination;
             } else if (completion->cancelled) {
                 completion->message =
-                    L"Conversion cancelled. The incomplete MP3 was removed.";
+                    L"Conversion cancelled. The incomplete output file was removed.";
             } else {
                 completion->message =
                     L"Audio conversion failed: " + utf8ToWide(error);
