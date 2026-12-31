@@ -70,6 +70,10 @@ Every completed feature must be checked for:
 - Announcements for progress, completion, cancellation, and errors.
 - No mouse-only actions.
 
+## Windows runtime validation
+
+The automatic Windows workflow runs a Media Foundation MP3 runtime probe using the same encoder class as the application. It creates a real temporary MP3 with 48 kHz mono 16-bit PCM input at 128 kbps and checks the output. The probe runs on Windows Server 2025 and Windows Server 2022 hosted virtual machines; it is a runtime codec test, not merely a compiler check. See [MP3 runtime testing](docs/MP3_RUNTIME_TESTING.md) for details and local instructions.
+
 ## Audio output notes
 
 The MP3 encoder accepts only the sample rates and bitrates it actually supports. Unsupported settings are reported; the application must not silently clamp or replace them. Mono is normally suitable for narration; stereo is available for two-channel output.
