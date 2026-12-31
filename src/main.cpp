@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "app/OptionsDialog.h"
+#include "app/UserPreferences.h"
 #include "app/resource.h"
 #include "audio/EncoderSettings.h"
 #include "audio/ConversionMetrics.h"
@@ -55,6 +56,9 @@ std::stop_source g_stopSource;
 bool g_isConverting = false;
 bool g_showTextEditor = true;
 std::wstring g_defaultOutputDirectory;
+spokenloom::speech::SpeechEngineKind g_preferredVoiceEngine{
+    spokenloom::speech::SpeechEngineKind::Sapi5};
+std::wstring g_preferredVoiceId;
 std::filesystem::path g_currentSourcePath;
 std::size_t g_batchCurrentIndex = 0;
 std::size_t g_batchTotal = 0;
@@ -77,67 +81,32 @@ struct BatchItemStarted {
     std::wstring name;
 };
 
-void loadDefaultOutputDirectory() {
-    constexpr wchar_t keyPath[] = L"Software\\Spokenloom";
-    DWORD byteCount = 0;
-    const LSTATUS sizeResult = RegGetValueW(
-        HKEY_CURRENT_USER,
-        keyPath,
-        L"DefaultOutputDirectory",
-        RRF_RT_REG_SZ,
-        nullptr,
-        nullptr,
-        &byteCount);
-    if (sizeResult != ERROR_SUCCESS || byteCount < sizeof(wchar_t)) {
-        g_defaultOutputDirectory.clear();
-        return;
+void loadSavedPreferences() {
+    spokenloom::app::UserPreferences preferences;
+    std::wstring error;
+    if (!spokenloom::app::loadUserPreferences(preferences, error)) {
+        MessageBoxW(
+            nullptr,
+            error.c_str(),
+            L"Spokenloom preferences",
+            MB_OK | MB_ICONWARNING);
     }
 
-    std::wstring value(byteCount / sizeof(wchar_t), L'\0');
-    const LSTATUS readResult = RegGetValueW(
-        HKEY_CURRENT_USER,
-        keyPath,
-        L"DefaultOutputDirectory",
-        RRF_RT_REG_SZ,
-        nullptr,
-        value.data(),
-        &byteCount);
-    if (readResult == ERROR_SUCCESS) {
-        if (!value.empty() && value.back() == L'\0') {
-            value.pop_back();
-        }
-        g_defaultOutputDirectory = std::move(value);
-    } else {
-        g_defaultOutputDirectory.clear();
-    }
+    g_settings = preferences.encoderSettings;
+    g_showTextEditor = preferences.showTextEditor;
+    g_defaultOutputDirectory = std::move(preferences.defaultOutputDirectory);
+    g_preferredVoiceEngine = preferences.preferredVoiceEngine;
+    g_preferredVoiceId = std::move(preferences.preferredVoiceId);
 }
 
-void saveDefaultOutputDirectory() {
-    constexpr wchar_t keyPath[] = L"Software\\Spokenloom";
-    HKEY key = nullptr;
-    if (RegCreateKeyExW(
-            HKEY_CURRENT_USER,
-            keyPath,
-            0,
-            nullptr,
-            REG_OPTION_NON_VOLATILE,
-            KEY_SET_VALUE,
-            nullptr,
-            &key,
-            nullptr) != ERROR_SUCCESS) {
-        return;
-    }
-
-    const DWORD byteCount = static_cast<DWORD>(
-        (g_defaultOutputDirectory.size() + 1U) * sizeof(wchar_t));
-    RegSetValueExW(
-        key,
-        L"DefaultOutputDirectory",
-        0,
-        REG_SZ,
-        reinterpret_cast<const BYTE*>(g_defaultOutputDirectory.c_str()),
-        byteCount);
-    RegCloseKey(key);
+bool saveCurrentPreferences(std::wstring& error) {
+    spokenloom::app::UserPreferences preferences;
+    preferences.encoderSettings = g_settings;
+    preferences.showTextEditor = g_showTextEditor;
+    preferences.defaultOutputDirectory = g_defaultOutputDirectory;
+    preferences.preferredVoiceEngine = g_preferredVoiceEngine;
+    preferences.preferredVoiceId = g_preferredVoiceId;
+    return spokenloom::app::saveUserPreferences(preferences, error);
 }
 
 std::wstring audioFileExtension(
@@ -403,6 +372,7 @@ void refreshVoices() {
 
     int firstSapi = CB_ERR;
     int firstVoice = CB_ERR;
+    int preferredVoice = CB_ERR;
     std::size_t sapiCount = 0;
     std::size_t oneCoreCount = 0;
 
@@ -429,6 +399,10 @@ void refreshVoices() {
         if (firstVoice == CB_ERR) {
             firstVoice = static_cast<int>(item);
         }
+        if (voice.engine == g_preferredVoiceEngine &&
+            voice.id == g_preferredVoiceId) {
+            preferredVoice = static_cast<int>(item);
+        }
 
         if (voice.engine == spokenloom::speech::SpeechEngineKind::Sapi5) {
             ++sapiCount;
@@ -440,7 +414,9 @@ void refreshVoices() {
         }
     }
 
-    if (firstSapi != CB_ERR) {
+    if (preferredVoice != CB_ERR) {
+        SendMessageW(g_voiceCombo, CB_SETCURSEL, preferredVoice, 0);
+    } else if (firstSapi != CB_ERR) {
         SendMessageW(g_voiceCombo, CB_SETCURSEL, firstSapi, 0);
     } else if (firstVoice != CB_ERR) {
         SendMessageW(g_voiceCombo, CB_SETCURSEL, firstVoice, 0);
@@ -1325,10 +1301,19 @@ INT_PTR CALLBACK mainContentDialogProcedure(
                         static_cast<WPARAM>(selected), 0);
                     if (index >= 0 &&
                         static_cast<std::size_t>(index) < g_voices.size()) {
-                        setStatus(
+                        const auto& selectedVoice =
+                            g_voices[static_cast<std::size_t>(index)];
+                        g_preferredVoiceEngine = selectedVoice.engine;
+                        g_preferredVoiceId = selectedVoice.id;
+                        std::wstring preferenceError;
+                        std::wstring status =
                             L"Selected speech voice: " +
-                            voiceLabel(g_voices[static_cast<std::size_t>(index)]) +
-                            L".");
+                            voiceLabel(selectedVoice) + L".";
+                        if (!saveCurrentPreferences(preferenceError)) {
+                            status += L" The selection is active for this session, "
+                                L"but could not be saved: " + preferenceError;
+                        }
+                        setStatus(status);
                     }
                 }
             }
@@ -1419,31 +1404,46 @@ LRESULT CALLBACK mainWindowProcedure(
             return 0;
 
         case IDM_FILE_OPTIONS:
-            if (!g_isConverting &&
-                spokenloom::app::showOptionsDialog(
+            if (!g_isConverting) {
+                const INT_PTR result = spokenloom::app::showOptionsDialog(
                     g_instance,
                     window,
                     g_settings,
                     g_showTextEditor,
-                    g_defaultOutputDirectory) == IDOK) {
-                saveDefaultOutputDirectory();
-                applyTextEditorVisibility();
-                setStatus(
-                    L"Output settings: " +
-                    (g_settings.outputContainer ==
-                        spokenloom::audio::OutputContainer::OggOpus
-                        ? std::wstring(L"Ogg Opus")
-                        : std::wstring(L"MP3")) +
-                    L", " + channelName(g_settings.outputChannels) +
-                    L", " + std::to_wstring(g_settings.outputSampleRateHz) +
-                    L" Hz, " + std::to_wstring(g_settings.targetBitrateBps) +
-                    L" bits per second. Default output folder: " +
-                    (g_defaultOutputDirectory.empty()
-                        ? std::wstring(L"not set; choose a location for each single conversion")
-                        : g_defaultOutputDirectory) +
-                    L". Text editor " +
-                    (g_showTextEditor ? L"shown." :
-                        L"hidden; use File > Open book to load a book."));
+                    g_defaultOutputDirectory);
+                if (result == IDOK) {
+                    std::wstring preferenceError;
+                    const bool preferencesSaved =
+                        saveCurrentPreferences(preferenceError);
+                    applyTextEditorVisibility();
+
+                    std::wstring status =
+                        L"Output settings: " +
+                        (g_settings.outputContainer ==
+                            spokenloom::audio::OutputContainer::OggOpus
+                            ? std::wstring(L"Ogg Opus")
+                            : std::wstring(L"MP3")) +
+                        L", " + channelName(g_settings.outputChannels) +
+                        L", " + std::to_wstring(g_settings.outputSampleRateHz) +
+                        L" Hz, " + std::to_wstring(g_settings.targetBitrateBps) +
+                        L" bits per second. Default output folder: " +
+                        (g_defaultOutputDirectory.empty()
+                            ? std::wstring(L"not set; choose a location for each single conversion")
+                            : g_defaultOutputDirectory) +
+                        L". Text editor " +
+                        (g_showTextEditor ? L"shown." :
+                            L"hidden; use File > Open book to load a book.");
+                    if (!preferencesSaved) {
+                        status += L" Settings are active for this session, "
+                            L"but could not be saved: " + preferenceError;
+                        MessageBoxW(
+                            window,
+                            preferenceError.c_str(),
+                            L"Could not save preferences",
+                            MB_OK | MB_ICONWARNING);
+                    }
+                    setStatus(status);
+                }
             }
             return 0;
 
@@ -1653,7 +1653,7 @@ int WINAPI wWinMain(
     }
 
     g_instance = instance;
-    loadDefaultOutputDirectory();
+    loadSavedPreferences();
 
     INITCOMMONCONTROLSEX commonControls{};
     commonControls.dwSize = sizeof(commonControls);

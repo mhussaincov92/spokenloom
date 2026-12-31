@@ -106,3 +106,10 @@ Use **File > Convert multiple books...** to select several supported books. Spok
 ## Conversion performance measurements
 
 After a conversion, Spokenloom reports elapsed time, approximate SAPI generation/PCM preparation time, encoder-write time, and encoder finalisation time. It also estimates how many logical cores the Spokenloom process used on average. This is diagnostic information, not a speed promise: an external out-of-process speech engine is not included in the process CPU figure, and the SAPI/PCM category also includes stream-reading and memory-copy overhead.
+
+
+## Preferences and portability
+
+Spokenloom keeps its preferences in the current Windows user's registry rather than a separate configuration file. It remembers the output format, channel layout, sample rate, bitrate, editor-visibility choice, default output folder, and selected speech voice (when that voice remains installed). A missing or invalid stored value falls back to a safe default.
+
+The application is distributed as a single executable, but registry preferences are tied to the Windows user profile and do not travel with the executable to another computer. This is a distinction between single-file deployment and fully portable settings; the latter remains an open packaging decision.

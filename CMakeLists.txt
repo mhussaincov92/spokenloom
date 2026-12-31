@@ -56,6 +56,7 @@ FetchContent_MakeAvailable(pugixml)
 add_executable(Spokenloom WIN32
     src/main.cpp
     src/app/OptionsDialog.cpp
+    src/app/UserPreferences.cpp
     src/speech/VoiceCatalog.cpp
     src/speech/Sapi5SpeechProvider.cpp
     src/audio/Mp3Encoder.cpp
@@ -157,6 +158,28 @@ target_link_libraries(SpokenloomDocumentReaderRuntimeProbe PRIVATE
 )
 if(MSVC)
     target_compile_options(SpokenloomDocumentReaderRuntimeProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
+# Verify that all persistent user settings survive a registry round-trip.
+add_executable(SpokenloomPreferencesRuntimeProbe
+    tests/PreferencesRuntimeProbe.cpp
+    src/app/UserPreferences.cpp
+)
+target_include_directories(SpokenloomPreferencesRuntimeProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomPreferencesRuntimeProbe PRIVATE cxx_std_20)
+target_compile_definitions(SpokenloomPreferencesRuntimeProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+target_link_libraries(SpokenloomPreferencesRuntimeProbe PRIVATE advapi32)
+if(MSVC)
+    target_compile_options(SpokenloomPreferencesRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
     )
 endif()

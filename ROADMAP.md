@@ -44,7 +44,9 @@ The main screen has been moved into a native Win32 dialog template, rather than 
 ## Default output folder and batch queue (implementation tranche)
 
 - Provide a labelled folder field and Browse control in File > Options.
-- Persist the folder in the current user's Windows registry; do not create a sidecar configuration file.
+- Persist all output preferences (format, channels, sample rate and bitrate), the editor-visibility toggle, default output folder, and selected voice ID in the current user's Windows registry; do not create a sidecar configuration file.
+- Restore the selected voice by its registered engine and stable voice ID; if that voice is unavailable, use a safe installed-voice fallback without deleting the saved choice.
+- The registry is machine/user-profile state: the current single-EXE package runs without installation, but these preferences do not travel with the EXE to another Windows profile or PC. Keep that distinction explicit while the portable-settings strategy is evaluated.
 - When configured, single conversions save automatically using the source book name and avoid overwriting an existing file.
 - When not configured, a single conversion uses Save As, while a batch writes beside each selected source file to avoid repeated prompts.
 - Batch conversion selects multiple supported books and processes exactly one at a time through the same selected SAPI voice and encoder settings.
