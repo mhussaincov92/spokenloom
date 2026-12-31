@@ -51,9 +51,7 @@ std::wstring tokenDescription(ISpObjectToken* token) {
     }
 
     LPWSTR rawDescription = nullptr;
-    const HRESULT result = token->GetDescription(
-        LOCALE_USER_DEFAULT,
-        &rawDescription);
+    const HRESULT result = SpGetDescription(token, &rawDescription);
 
     if (SUCCEEDED(result)) {
         return takeCoTaskString(rawDescription);
