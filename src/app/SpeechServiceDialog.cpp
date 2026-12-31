@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cwchar>
+#include <cwctype>
 #include <string>
 #include <utility>
 #include <vector>
@@ -65,6 +66,16 @@ void wipe(std::wstring& value) noexcept {
         value.clear();
     }
 }
+
+class SensitiveTextWiper final {
+public:
+    explicit SensitiveTextWiper(std::wstring& value) noexcept : value_(value) {}
+    ~SensitiveTextWiper() { wipe(value_); }
+    SensitiveTextWiper(const SensitiveTextWiper&) = delete;
+    SensitiveTextWiper& operator=(const SensitiveTextWiper&) = delete;
+private:
+    std::wstring& value_;
+};
 
 void updateCredentialStatus(HWND dialog, const std::wstring& baseUrl) {
     std::wstring key;
@@ -217,8 +228,9 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
             }
             proposed.speed = proposed.sendSpeed ? speed : 1.0;
 
-            const std::wstring typedApiKey =
+            std::wstring typedApiKey =
                 getDialogText(dialog, IDC_SPEECH_SERVICE_API_KEY);
+            SensitiveTextWiper typedApiKeyWiper(typedApiKey);
             const bool clearKey =
                 IsDlgButtonChecked(dialog, IDC_SPEECH_SERVICE_CLEAR_KEY) ==
                 BST_CHECKED;
@@ -231,7 +243,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                         dialog,
                         IDC_SPEECH_SERVICE_MODEL,
                         L"Enter the speech model name supplied by your service.");
-                    wipe(const_cast<std::wstring&>(typedApiKey));
+                    wipe(typedApiKey);
                     return TRUE;
                 }
                 if (proposed.voice.empty()) {
@@ -239,7 +251,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                         dialog,
                         IDC_SPEECH_SERVICE_VOICE,
                         L"Enter the voice name supported by your service.");
-                    wipe(const_cast<std::wstring&>(typedApiKey));
+                    wipe(typedApiKey);
                     return TRUE;
                 }
                 if (!speech::resolveOpenAiCompatibleEndpoint(
@@ -305,7 +317,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 }
             }
 
-            wipe(const_cast<std::wstring&>(typedApiKey));
+            wipe(typedApiKey);
             *context->settings = std::move(proposed);
             context->error->clear();
             EndDialog(dialog, IDOK);
