@@ -14,14 +14,14 @@ The Options setting **Show the editable text area on the main window** controls 
 
 Run this procedure on a supported Windows machine with NVDA enabled. Repeat it after changes to window layout, controls, menus, focus handling, or voice discovery. Where available, repeat the core name, role, and focus checks with Windows Narrator and JAWS as secondary screen-reader checks.
 
-1. Launch Spokenloom. NVDA should announce the application window and move focus to the speech-voice selector. It must not report the selector as an unnamed control.
+1. Launch Spokenloom. NVDA should announce the application window and move focus to the speech-voice selector. Use NVDA+Insert+B to review the window contents; the selected SAPI voice must have a real or explicit fallback name, never a generic “Unnamed SAPI voice” label.
 2. Use Tab and Shift+Tab. The visible focus order should be speech voice, text editor, Create MP3, and Cancel conversion. Disabled controls must be announced as unavailable and skipped or handled according to normal Windows behaviour.
 3. Use the speech-voice selector with arrow keys. NVDA should announce the selected voice name and its provider (SAPI 5 or Windows OneCore). The selector itself must have the name “Speech voice”.
 4. Move to the text editor. NVDA should identify it as a multiline edit control with the name “Text to read”. Type, select, and review text using normal edit-control keyboard commands.
 5. Use Alt+F to open the File menu, then activate Open text. The standard file dialog must be keyboard-operable. After loading a file, NVDA should announce that the file loaded and whether the text editor is visible.
 6. Open File > Options. Tab through every control. Names, roles, current values, checkbox state, and validation messages must be announced. Escape or Cancel must leave settings unchanged.
-7. Toggle the editor setting off and accept. The text editor must disappear from the focus order. File > Open text must still load the document, and the status control must announce that the document is ready for conversion.
-8. Reopen Options, turn the editor back on, and accept. The text editor should reappear in the correct Tab order and retain the loaded text.
+7. Toggle the editor setting off and accept, including when focus was previously in the text editor. Focus must return to the Speech voice selector. Tab and Shift+Tab must continue to work; the hidden editor must be absent from the focus order. File > Open text must still load the document, and the status control must announce that the document is ready for conversion.
+8. Reopen Options, turn the editor back on, and accept. Focus must again return to Speech voice. The text editor should reappear in the correct Tab order and retain the loaded text.
 9. Start a short conversion, then test the Cancel button. NVDA must announce conversion state, cancellation, and final result. Errors must be exposed through readable text and a standard message box.
 10. Repeat the test after resizing the window. Controls must remain visible, correctly labelled, and keyboard-reachable.
 
