@@ -25,3 +25,5 @@
 #define IDC_CREATE_MP3              1207
 #define IDC_CANCEL_CONVERSION       1208
 #define IDC_TEXT_MODE_HELP          1209
+#define IDC_PROGRESS_LABEL          1210
+#define IDC_CONVERSION_PROGRESS     1211
