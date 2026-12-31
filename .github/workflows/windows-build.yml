@@ -37,6 +37,9 @@ jobs:
       - name: Run preferences persistence runtime tests
         run: .\build\Release\SpokenloomPreferencesRuntimeProbe.exe
 
+      - name: Run SAPI speaking-rate tests
+        run: .\build\Release\SpokenloomSapiRateRuntimeProbe.exe
+
       - name: Upload executable
         uses: actions/upload-artifact@v4
         with:

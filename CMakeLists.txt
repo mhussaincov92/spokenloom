@@ -266,6 +266,20 @@ if(MSVC)
     )
 endif()
 
+# Verify that the SAPI speaking-rate adjustment stays within its documented range.
+add_executable(SpokenloomSapiRateRuntimeProbe
+    tests/SapiRateRuntimeProbe.cpp
+)
+target_include_directories(SpokenloomSapiRateRuntimeProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomSapiRateRuntimeProbe PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(SpokenloomSapiRateRuntimeProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
 # Verify that all persistent user settings survive a registry round-trip.
 add_executable(SpokenloomPreferencesRuntimeProbe
     tests/PreferencesRuntimeProbe.cpp

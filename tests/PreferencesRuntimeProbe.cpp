@@ -51,6 +51,7 @@ int wmain() {
             defaults.encoderSettings.outputSampleRateHz == 48'000U &&
             defaults.encoderSettings.targetBitrateBps == 128'000U &&
             defaults.showTextEditor &&
+            defaults.sapiRateAdjustment == 0 &&
             defaults.defaultOutputDirectory.empty() &&
             defaults.preferredVoiceId.empty(),
         L"A missing preferences key uses safe application defaults.") && passed;
@@ -63,6 +64,7 @@ int wmain() {
     expected.encoderSettings.outputSampleRateHz = 24'000U;
     expected.encoderSettings.targetBitrateBps = 321'000U;
     expected.showTextEditor = false;
+    expected.sapiRateAdjustment = -7;
     expected.defaultOutputDirectory =
         L"C:\\Spokenloom Probe\\Audiobooks";
     expected.preferredVoiceEngine =
@@ -90,6 +92,7 @@ int wmain() {
             actual.encoderSettings.targetBitrateBps ==
                 expected.encoderSettings.targetBitrateBps &&
             actual.showTextEditor == expected.showTextEditor &&
+            actual.sapiRateAdjustment == expected.sapiRateAdjustment &&
             actual.defaultOutputDirectory ==
                 expected.defaultOutputDirectory &&
             actual.preferredVoiceEngine == expected.preferredVoiceEngine &&
@@ -108,7 +111,8 @@ int wmain() {
             writeTestDword(key, L"OutputChannels", 99U) &&
             writeTestDword(key, L"OutputSampleRateHz", 123U) &&
             writeTestDword(key, L"TargetBitrateBps", 0U) &&
-            writeTestDword(key, L"ShowTextEditor", 7U);
+            writeTestDword(key, L"ShowTextEditor", 7U) &&
+            writeTestDword(key, L"SapiRateAdjustment", 99U);
         RegCloseKey(key);
 
         spokenloom::app::UserPreferences recovered;
@@ -123,7 +127,8 @@ int wmain() {
                     spokenloom::audio::ChannelLayout::Mono &&
                 recovered.encoderSettings.outputSampleRateHz == 48'000U &&
                 recovered.encoderSettings.targetBitrateBps == 128'000U &&
-                recovered.showTextEditor,
+                recovered.showTextEditor &&
+                recovered.sapiRateAdjustment == 0,
             L"Invalid or out-of-range registry values safely fall back to defaults.") && passed;
     } else {
         passed = check(

@@ -4,12 +4,14 @@
 
 #include "../audio/EncoderSettings.h"
 #include "../speech/VoiceInfo.h"
+#include "../speech/SapiRateAdjustment.h"
 
 namespace spokenloom::app {
 
 struct UserPreferences {
     audio::EncoderSettings encoderSettings{};
     bool showTextEditor{true};
+    int sapiRateAdjustment{speech::kDefaultSapiRateAdjustment};
     std::wstring defaultOutputDirectory;
     speech::SpeechEngineKind preferredVoiceEngine{
         speech::SpeechEngineKind::Sapi5};

@@ -183,6 +183,12 @@ bool loadUserPreferences(
         preferences.showTextEditor = showEditor == 1U;
     }
 
+    // Store -10..+10 as a non-negative 0..20 value.
+    const DWORD savedRate = readDword(key, L"SapiRateAdjustment", 10U);
+    if (savedRate <= 20U) {
+        preferences.sapiRateAdjustment = static_cast<int>(savedRate) - 10;
+    }
+
     preferences.defaultOutputDirectory =
         readString(key, L"DefaultOutputDirectory");
 
@@ -243,6 +249,12 @@ bool saveUserPreferences(
             key,
             L"ShowTextEditor",
             preferences.showTextEditor ? 1U : 0U) &&
+        writeDword(
+            key,
+            L"SapiRateAdjustment",
+            static_cast<DWORD>(
+                spokenloom::speech::clampSapiRateAdjustment(
+                    preferences.sapiRateAdjustment) + 10)) &&
         writeString(
             key,
             L"DefaultOutputDirectory",
