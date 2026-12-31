@@ -294,9 +294,9 @@ bool runOpenAiCompatibleRuntimeTests() {
             passed = check(
                 server.receivedRequest() &&
                     server.requestPath() == "/v1/audio/speech" &&
-                    server.requestBody().find("\\"model\\":\\"kokoro\\"") != std::string::npos &&
-                    server.requestBody().find("\\"voice\\":\\"bf_george\\"") != std::string::npos &&
-                    server.requestBody().find("\\"speed\\":0.9") != std::string::npos,
+                    server.requestBody().find(String.raw`"model":"kokoro"`) != std::string::npos &&
+                    server.requestBody().find(String.raw`"voice":"bf_george"`) != std::string::npos &&
+                    server.requestBody().find(String.raw`"speed":0.9`) != std::string::npos,
                 "The provider sends the expected route and model/voice/speed JSON.") && passed;
             passed = check(
                 sink.formatReceived_ &&
@@ -418,21 +418,22 @@ int main() {
 
     std::string body;
     const std::wstring input =
-        L"Quote: \\"hello\\". Path: C:\\\\Books\\\\one. New line:\\nCaf\\u00E9.";
+        L"Quote: \"hello\". Path: C:\\Books\\one. New line:\nCaf\u00E9.";
     passed = check(
         buildOpenAiCompatibleSpeechRequest(settings, input, body, error),
         "A request with model, voice, speed and instructions can be built.") && passed;
     passed = check(
-        body.find("\\"model\\":\\"model-that-does-not-need-to-be-in-a-built-in-list\\"") != std::string::npos &&
-            body.find("\\"voice\\":\\"voice_british_01\\"") != std::string::npos &&
-            body.find("\\"response_format\\":\\"wav\\"") != std::string::npos &&
-            body.find("\\"speed\\":0.85") != std::string::npos,
+            body.find(String.raw`"speed"`) == std::string::npos,
+            body.find(String.raw`"voice":"voice_british_01"`) != std::string::npos &&
+            body.find(String.raw`"response_format":"wav"`) != std::string::npos &&
+            body.find(String.raw`"speed":0.85`) != std::string::npos,
         "The request uses configurable model/voice and includes WAV plus optional speed.") && passed;
     passed = check(
         body.find("\\\\\\"hello\\\\\\"") != std::string::npos &&
-            body.find("Caf\\xC3\\xA9") != std::string::npos &&
-            body.find("\\\\n") != std::string::npos,
-        "Quotes, backslashes, newlines and UTF-8 text are escaped safely.") && passed;
+        body.find(String.raw`\\"hello\\"`) != std::string::npos &&
+            body.find(String.raw`C:\\\\Books`) != std::string::npos &&
+            body.find(String.raw`\n`) != std::string::npos &&
+            body.find("Caf\xC3\xA9") != std::string::npos,
 
     settings.baseUrl = L"http://127.0.0.1:8880/v1";
     passed = check(
