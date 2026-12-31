@@ -880,7 +880,7 @@ LRESULT CALLBACK mainWindowProcedure(
                 g_stopSource.request_stop();
                 setStatus(
                     L"Cancellation requested. The current speech segment will "
-                    L"finish before the incomplete MP3 is removed.");
+                    L"finish before the incomplete audio output is removed.");
             }
             return 0;
 
