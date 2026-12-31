@@ -110,7 +110,7 @@ bool createLegacyDoc(
     putLittleEndian16(wordDocument, 152U, 0x005DU);
     constexpr std::size_t kFcClxPairOffset = 154U + 33U * 8U;
 
-    const std::size_t pieceTableSize = 4U + 3U * 4U + 2U * 8U;
+    const std::size_t pieceTableSize = 3U * 4U + 2U * 8U;
     const std::size_t clxSize = 1U + 4U + pieceTableSize;
     putLittleEndian32(wordDocument, kFcClxPairOffset, 0U);
     putLittleEndian32(
