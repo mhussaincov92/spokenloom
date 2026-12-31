@@ -154,6 +154,7 @@ add_executable(Spokenloom WIN32
     src/app/UserPreferences.cpp
     src/app/ThirdPartyNoticesDialog.cpp
     src/app/LiveRegionAnnouncer.cpp
+    src/app/SpeechCredentialStore.cpp
     src/speech/OpenAiCompatibleRequest.cpp
     src/speech/OpenAiCompatibleSpeechProvider.cpp
     src/speech/VoiceCatalog.cpp
@@ -343,6 +344,32 @@ target_link_libraries(SpokenloomAccessibilityRuntimeProbe PRIVATE
 )
 if(MSVC)
     target_compile_options(SpokenloomAccessibilityRuntimeProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
+# Verify that speech API keys are stored separately in Windows Credential Manager.
+add_executable(SpokenloomCredentialRuntimeProbe
+    tests/CredentialRuntimeProbe.cpp
+    src/app/SpeechCredentialStore.cpp
+    src/speech/OpenAiCompatibleRequest.cpp
+)
+target_include_directories(SpokenloomCredentialRuntimeProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomCredentialRuntimeProbe PRIVATE cxx_std_20)
+target_compile_definitions(SpokenloomCredentialRuntimeProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+target_link_libraries(SpokenloomCredentialRuntimeProbe PRIVATE
+    advapi32
+    winhttp
+)
+if(MSVC)
+    target_compile_options(SpokenloomCredentialRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
     )
 endif()

@@ -43,6 +43,9 @@ jobs:
       - name: Run accessibility live-region tests
         run: .\build\Release\SpokenloomAccessibilityRuntimeProbe.exe
 
+      - name: Run Windows Credential Manager tests
+        run: .\build\Release\SpokenloomCredentialRuntimeProbe.exe
+
       - name: Run OpenAI-compatible request tests
         run: .\build\Release\SpokenloomOpenAiCompatibleRuntimeProbe.exe
 
