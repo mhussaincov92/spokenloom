@@ -1,6 +1,7 @@
 #pragma once
 
 #include <windows.h>
+#include <oleacc.h>
 
 namespace spokenloom::app {
 

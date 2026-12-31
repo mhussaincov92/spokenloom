@@ -1318,7 +1318,7 @@ INT_PTR CALLBACK mainContentDialogProcedure(
 
         // Expose the changing status as a polite UI Automation live region
         // so NVDA announces useful updates instead of only beeping.
-        g_statusAnnouncer.attach(g_statusText);
+        (void)g_statusAnnouncer.attach(g_statusText);
 
         if (g_voiceLabel == nullptr || g_voiceCombo == nullptr ||
             g_textLabel == nullptr || g_textEdit == nullptr ||
