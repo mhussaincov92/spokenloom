@@ -15,26 +15,26 @@ The Options setting **Show the editable text area on the main window** controls 
 Run this procedure on a supported Windows machine with NVDA enabled. Repeat it after changes to window layout, controls, menus, focus handling, or voice discovery. Where available, repeat the core name, role, and focus checks with Windows Narrator and JAWS as secondary screen-reader checks.
 
 1. Launch Spokenloom. NVDA should announce the application window and move focus to the speech-voice selector. Use NVDA+Insert+B to review the window contents; the selected SAPI voice must have a real or explicit fallback name, never a generic “Unnamed SAPI voice” label.
-2. Use Tab and Shift+Tab. The visible focus order should be speech voice, text editor, Create MP3, and Cancel conversion. Disabled controls must be announced as unavailable and skipped or handled according to normal Windows behaviour.
-3. Use the speech-voice selector with arrow keys. NVDA should announce the selected voice name and its provider (SAPI 5 or Windows OneCore). The selector itself must have the name “Speech voice”.
+2. Use Tab and Shift+Tab. The visible focus order should be speech voice, text editor, Create audio, and Cancel conversion. Disabled controls must be announced as unavailable and skipped or handled according to normal Windows behaviour.
+3. Use the speech-voice selector with arrow keys. NVDA should announce the selected voice name and its provider (the SAPI 5 vendor where registered, or Windows OneCore). The selector itself must have the name “Speech voice”.
 4. Move to the text editor. NVDA should identify it as a multiline edit control with the name “Text to read”. Type, select, and review text using normal edit-control keyboard commands.
 5. Use Alt+F to open the File menu, then activate Open text. The standard file dialog must be keyboard-operable. After loading a file, NVDA should announce that the file loaded and whether the text editor is visible.
 6. Open File > Options. Tab through every control. Names, roles, current values, checkbox state, and validation messages must be announced. Escape or Cancel must leave settings unchanged.
 7. Toggle the editor setting off and accept, including when focus was previously in the text editor. Focus must return to the Speech voice selector. Tab and Shift+Tab must continue to work; the hidden editor must be absent from the focus order. File > Open text must still load the document, and the status control must announce that the document is ready for conversion.
 8. Reopen Options, turn the editor back on, and accept. Focus must again return to Speech voice. The text editor should reappear in the correct Tab order and retain the loaded text.
-9. Start a short conversion. A visible native progress bar and the label “Conversion progress” must appear. NVDA must receive progress-value change events and readable status announcements at useful milestones. The bar may begin in an indeterminate marquee state while SAPI renders the first segment, then show approximate text-completion progress. It must reach 100 percent only after the MP3 has been finalised.
-10. Test the Cancel button during a longer conversion. NVDA must announce the cancellation state; the bar must stop and show a paused/error state as appropriate. Errors must be exposed through readable text and a standard message box. On success, a standard notification titled “Conversion complete” must announce that the MP3 was saved.
+9. Start a short conversion. A visible native progress bar and the label “Conversion progress” must appear. NVDA must receive progress-value change events and readable status announcements at useful milestones. The bar may begin in an indeterminate marquee state while SAPI renders the first segment, then show approximate text-completion progress. It must reach 100 percent only after the selected audio format has been finalised.
+10. Test the Cancel button during a longer conversion. NVDA must announce the cancellation state; the bar must stop and show a paused/error state as appropriate. Errors must be exposed through readable text and a standard message box. On success, a standard notification titled “Conversion complete” must announce that the selected audio file was saved.
 11. Repeat the test after resizing the window. Controls must remain visible, correctly labelled, and keyboard-reachable.
 ## Required announcement behaviour
 
 - The application and main window have a meaningful title.
 - Every focusable control has a meaningful accessible name and standard Windows role.
-- The selected speech voice is distinguishable by provider and voice name. If a SAPI registration omits its Name value, Spokenloom tries the SAPI token description and then shows an explicit registration-token fallback; it must never show the generic text “Unnamed SAPI voice”.
+- The selected speech voice is distinguishable by provider/vendor and voice name. SAPI 5 vendor text is read from the registered voice token's Attributes key when present. If a SAPI registration omits its Name value, Spokenloom tries the SAPI token description and then shows an explicit registration-token fallback; it must never show the generic text “Unnamed SAPI voice”.
 - Focus must be visible and predictable. The first main-window focus target is the speech-voice selector.
 - Dynamic status text must notify accessibility clients when it changes.
 - The conversion progress control must expose its standard Windows progress-bar role and changing value; its adjacent visible label is “Conversion progress”.
 - Progress status announcements are throttled to useful milestones so NVDA is not flooded with a message for every small text segment.
-- Successful conversion displays a standard Windows information notification titled “Conversion complete”; the notification includes the saved file path.
+- Successful MP3 or Ogg Opus conversion displays a standard Windows information notification titled “Conversion complete”; the notification includes the saved file path. After dismissing it, focus is explicitly restored to an enabled main-dialog control so IsDialogMessage continues to handle Tab and Shift+Tab.
 - Standard menu mnemonics and dialog keyboard behaviour must work.
 - Hiding the editor must remove it from the accessible focus sequence, not merely cover it visually.
 - Error, completion, cancellation, and validation feedback must be available as text, not colour alone.
