@@ -33,6 +33,15 @@ INT_PTR CALLBACK optionsDialogProcedure(
         }
 
         const auto& settings = *context->settings;
+        const HWND format = GetDlgItem(dialog, IDC_OUTPUT_FORMAT);
+        SendMessageW(format, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"MP3"));
+        SendMessageW(format, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Ogg Opus (.opus)"));
+        SendMessageW(
+            format,
+            CB_SETCURSEL,
+            settings.outputContainer == audio::OutputContainer::OggOpus ? 1 : 0,
+            0);
+
         const HWND channels = GetDlgItem(dialog, IDC_OUTPUT_CHANNELS);
         SendMessageW(channels, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Mono"));
         SendMessageW(channels, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(L"Stereo"));
@@ -87,6 +96,41 @@ INT_PTR CALLBACK optionsDialogProcedure(
                 return TRUE;
             }
 
+            const LRESULT selectedFormat = SendDlgItemMessageW(
+                dialog,
+                IDC_OUTPUT_FORMAT,
+                CB_GETCURSEL,
+                0,
+                0);
+            if (selectedFormat == CB_ERR) {
+                MessageBoxW(
+                    dialog,
+                    L"Choose MP3 or Ogg Opus.",
+                    L"Output format",
+                    MB_OK | MB_ICONWARNING);
+                SetFocus(GetDlgItem(dialog, IDC_OUTPUT_FORMAT));
+                return TRUE;
+            }
+
+            const bool opus = selectedFormat == 1;
+            const bool supportedSampleRate = opus
+                ? (sampleRate == 8'000 || sampleRate == 12'000 ||
+                   sampleRate == 16'000 || sampleRate == 24'000 ||
+                   sampleRate == 48'000)
+                : (sampleRate == 32'000 || sampleRate == 44'100 ||
+                   sampleRate == 48'000);
+            if (!supportedSampleRate) {
+                MessageBoxW(
+                    dialog,
+                    opus
+                        ? L"Opus accepts 8000, 12000, 16000, 24000, or 48000 Hz."
+                        : L"The Windows MP3 encoder accepts 32000, 44100, or 48000 Hz.",
+                    L"Unsupported sample rate",
+                    MB_OK | MB_ICONWARNING);
+                SetFocus(GetDlgItem(dialog, IDC_OUTPUT_SAMPLE_RATE));
+                return TRUE;
+            }
+
             BOOL bitrateTranslated = FALSE;
             const UINT bitrate = GetDlgItemInt(
                 dialog,
@@ -99,6 +143,20 @@ INT_PTR CALLBACK optionsDialogProcedure(
                     dialog,
                     L"Enter a positive target bitrate in bits per second.",
                     L"Invalid bitrate",
+                    MB_OK | MB_ICONWARNING);
+                SetFocus(GetDlgItem(dialog, IDC_OUTPUT_BITRATE));
+                return TRUE;
+            }
+
+            if ((opus && (bitrate < 500U || bitrate > 512'000U)) ||
+                (!opus && (bitrate < 32'000U || bitrate > 320'000U))) {
+                MessageBoxW(
+                    dialog,
+                    opus
+                        ? L"Opus bitrate must be between 500 and 512000 bits per second."
+                        : L"MP3 bitrate must be between 32000 and 320000 bits per second. "
+                          L"The installed Windows encoder may support only specific standard values.",
+                    L"Unsupported bitrate",
                     MB_OK | MB_ICONWARNING);
                 SetFocus(GetDlgItem(dialog, IDC_OUTPUT_BITRATE));
                 return TRUE;
@@ -121,6 +179,9 @@ INT_PTR CALLBACK optionsDialogProcedure(
                 return TRUE;
             }
 
+            context->settings->outputContainer = opus
+                ? audio::OutputContainer::OggOpus
+                : audio::OutputContainer::Mp3;
             context->settings->outputChannels = selectedChannel == 1
                 ? audio::ChannelLayout::Stereo
                 : audio::ChannelLayout::Mono;
@@ -145,6 +206,7 @@ INT_PTR CALLBACK optionsDialogProcedure(
     default:
         break;
     }
+
 
     return FALSE;
 }
