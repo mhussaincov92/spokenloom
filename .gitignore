@@ -1,0 +1,30 @@
+# CMake
+/build/
+/out/
+/cmake-build-*/
+
+# Visual Studio
+/.vs/
+*.sln
+*.vcxproj
+*.vcxproj.filters
+*.user
+*.suo
+*.pdb
+*.ilk
+*.obj
+*.pch
+*.idb
+*.tlog/
+
+# Build outputs
+/bin/
+/dist/
+*.exe
+*.dll
+*.lib
+*.exp
+
+# Editor and OS
+.DS_Store
+Thumbs.db
