@@ -20,7 +20,7 @@ public:
         if (format.sampleRateHz != expectedFormat_.sampleRateHz ||
             format.channels != expectedFormat_.channels ||
             format.sampleFormat != SampleFormat::Signed16BitInteger) {
-            error_ = "SAPI did not produce the requested MP3 input format.";
+            error_ = "The speech provider did not produce the requested MP3 input format.";
             return false;
         }
 
@@ -59,8 +59,8 @@ private:
 
 } // namespace
 
-bool createSapi5Mp3(
-    const speech::SpeechVoiceInfo& voice,
+bool createSpeechProviderMp3(
+    speech::ISpeechProvider& provider,
     std::wstring_view text,
     const std::filesystem::path& destination,
     const EncoderSettings& settings,
@@ -81,7 +81,6 @@ bool createSapi5Mp3(
     }
 
     Mp3PcmSink sink(encoder, settings.outputFormat());
-    speech::Sapi5SpeechProvider provider(voice);
     speech::SpeechRequest request{
         settings.outputFormat(),
         speech::clampSapiRateAdjustment(sapiRateAdjustment),
@@ -136,6 +135,30 @@ bool createSapi5Mp3(
     }
 
     return true;
+}
+
+bool createSapi5Mp3(
+    const speech::SpeechVoiceInfo& voice,
+    std::wstring_view text,
+    const std::filesystem::path& destination,
+    const EncoderSettings& settings,
+    int sapiRateAdjustment,
+    std::stop_token stopToken,
+    std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
+    std::string& error,
+    ConversionMetrics* metrics) {
+
+    speech::Sapi5SpeechProvider provider(voice);
+    return createSpeechProviderMp3(
+        provider,
+        text,
+        destination,
+        settings,
+        sapiRateAdjustment,
+        stopToken,
+        std::move(progress),
+        error,
+        metrics);
 }
 
 } // namespace spokenloom::audio

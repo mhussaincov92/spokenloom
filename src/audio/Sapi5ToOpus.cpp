@@ -20,7 +20,7 @@ public:
         if (format.sampleRateHz != expectedFormat_.sampleRateHz ||
             format.channels != expectedFormat_.channels ||
             format.sampleFormat != SampleFormat::Signed16BitInteger) {
-            error_ = "SAPI did not produce the requested Opus input format.";
+            error_ = "The speech provider did not produce the requested Opus input format.";
             return false;
         }
         formatAccepted_ = true;
@@ -57,8 +57,8 @@ private:
 
 } // namespace
 
-bool createSapi5Opus(
-    const speech::SpeechVoiceInfo& voice,
+bool createSpeechProviderOpus(
+    speech::ISpeechProvider& provider,
     std::wstring_view text,
     const std::filesystem::path& destination,
     const EncoderSettings& settings,
@@ -79,7 +79,6 @@ bool createSapi5Opus(
     }
 
     OpusPcmSink sink(encoder, settings.outputFormat());
-    speech::Sapi5SpeechProvider provider(voice);
     speech::SpeechRequest request{
         settings.outputFormat(),
         speech::clampSapiRateAdjustment(sapiRateAdjustment),
@@ -134,6 +133,30 @@ bool createSapi5Opus(
     }
 
     return true;
+}
+
+bool createSapi5Opus(
+    const speech::SpeechVoiceInfo& voice,
+    std::wstring_view text,
+    const std::filesystem::path& destination,
+    const EncoderSettings& settings,
+    int sapiRateAdjustment,
+    std::stop_token stopToken,
+    std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
+    std::string& error,
+    ConversionMetrics* metrics) {
+
+    speech::Sapi5SpeechProvider provider(voice);
+    return createSpeechProviderOpus(
+        provider,
+        text,
+        destination,
+        settings,
+        sapiRateAdjustment,
+        stopToken,
+        std::move(progress),
+        error,
+        metrics);
 }
 
 } // namespace spokenloom::audio
