@@ -41,6 +41,15 @@ The main screen has been moved into a native Win32 dialog template, rather than 
 
 **Validation status:** the Windows build is the automated gate. Full acceptance remains pending hands-on NVDA testing of control names, roles, values, focus order, both editor modes, menu access, and status announcements. See [docs/ACCESSIBILITY.md](docs/ACCESSIBILITY.md). Do not treat the feature as accessibility-complete until that manual check passes.
 
+## Conversion performance and CPU use
+
+- Measure speech synthesis time separately from encoder time; do not assume the MP3/Opus encoder is the bottleneck.
+- Keep one SAPI voice stream sequential by default. A single narration cannot safely be divided across every CPU core without changing voice-engine state, ordering, memory use, and sometimes pronunciation. Some individual engines may use multiple cores internally.
+- Profile installed SAPI engines on representative short, medium, and book-length text before changing chunk sizes or adding concurrency.
+- Reduce avoidable per-chunk setup and PCM copies, while keeping bounded memory, cancellation responsiveness, and accurate progress.
+- Consider a bounded producer/consumer pipeline only if measurements show encoding or I/O is stalling synthesis. Preserve output ordering and never buffer an entire audiobook in memory.
+- Report measured throughput (audio duration versus elapsed conversion time) and process CPU use in diagnostic tests; do not promise all-core utilisation as a goal.
+
 ## Milestone 0 — Foundation and architecture
 
 - Establish the native Windows application structure and build system.
@@ -125,6 +134,17 @@ Provide codec-specific presets and custom bitrate/quality controls wherever the 
 Prioritise formats that can be encoded incrementally and finalised without a temporary audio file. Do not bundle a format merely to increase a checklist count: reliability, accessibility, legal redistribution, and executable size matter more.
 
 ## Milestone 4 — Audiobook workflow
+
+DSpeech-inspired ideas are product inspiration only; Spokenloom will keep its own NVDA-first layout and implementation.
+
+- **Multi-voice narration and character dialogue:** let users assign installed voices to named speakers, insert speaker changes through accessible menu commands, and restore the previous voice/settings after a dialogue segment.
+- **Chapter and section output:** split at headings, explicit chapter markers, or user-selected duration targets; name and number files consistently; preserve chapter titles and audiobook metadata; add M4B chapter packaging when a reliable muxer is available.
+- **Expressive speech controls:** expose rate, pitch, and volume only where the selected engine supports them; allow pauses, emphasis, and spelling-out through accessible controls or a simple tag editor.
+- **Pronunciation and text preparation:** add a user-editable pronunciation dictionary, abbreviations, find/replace, and optional cleanup for hard line breaks, page numbers, repeated blank lines, and headers/footers. Never silently rewrite the source.
+- **Navigation and recovery:** clipboard capture, recent documents, bookmarks, last reading/conversion position, and safe resume/recovery for long books.
+- **Batch and command-line conversion:** add later, with clear error reporting and documented non-interactive options.
+- **SRT/subtitle-synchronised narration and video dubbing:** keep as a later specialist workflow after chapter timing and multi-voice support are reliable.
+- Speech recognition, automatic translation, and AI-generated dialogue are optional experiments, not dependencies for the local audiobook workflow.
 
 - Improve long-document handling and text navigation.
 - Add chapter and section management.
