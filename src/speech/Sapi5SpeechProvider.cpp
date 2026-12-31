@@ -405,11 +405,8 @@ bool Sapi5SpeechProvider::generate(
         return false;
     }
 
-    const int rateAdjustment = clampSapiRateAdjustment(
-        request.sapiRateAdjustment);
-    result = voice->SetRate(rateAdjustment);
-    if (FAILED(result)) {
-        error = hresultText("Applying the SAPI speaking rate", result);
+    if (!applySapiRateAdjustment(
+            voice.Get(), request.sapiRateAdjustment, error)) {
         return false;
     }
 

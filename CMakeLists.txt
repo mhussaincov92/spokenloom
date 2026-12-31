@@ -156,6 +156,7 @@ add_executable(Spokenloom WIN32
     src/app/LiveRegionAnnouncer.cpp
     src/app/SpeechCredentialStore.cpp
     src/app/SpeechServiceDialog.cpp
+    src/speech/SapiRateAdjustment.cpp
     src/speech/OpenAiCompatibleRequest.cpp
     src/speech/OpenAiCompatibleSpeechProvider.cpp
     src/speech/VoiceCatalog.cpp
@@ -311,14 +312,17 @@ if(MSVC)
     )
 endif()
 
-# Verify that the SAPI speaking-rate adjustment stays within its documented range.
+# Verify that a selected SAPI rate is read back from a real voice before
+# speech is generated into an in-memory stream.
 add_executable(SpokenloomSapiRateRuntimeProbe
     tests/SapiRateRuntimeProbe.cpp
+    src/speech/SapiRateAdjustment.cpp
 )
 target_include_directories(SpokenloomSapiRateRuntimeProbe PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
 target_compile_features(SpokenloomSapiRateRuntimeProbe PRIVATE cxx_std_20)
+target_link_libraries(SpokenloomSapiRateRuntimeProbe PRIVATE sapi ole32)
 if(MSVC)
     target_compile_options(SpokenloomSapiRateRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
