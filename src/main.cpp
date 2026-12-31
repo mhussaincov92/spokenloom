@@ -255,6 +255,25 @@ void layoutMainDialog(HWND dialog) {
     }
 }
 
+void focusMainEntryPoint() {
+    if (g_mainDialog == nullptr || !IsWindow(g_mainDialog) ||
+        !IsWindowVisible(g_mainDialog) ||
+        g_voiceCombo == nullptr || !IsWindow(g_voiceCombo) ||
+        !IsWindowEnabled(g_voiceCombo)) {
+        return;
+    }
+
+    // Options is a separate modal dialog. Its close operation can return
+    // focus to the frame/menu instead of a child control. Always restore a
+    // real, visible child control so IsDialogMessage keeps working.
+    SetFocus(g_voiceCombo);
+    NotifyWinEvent(
+        EVENT_OBJECT_FOCUS,
+        g_voiceCombo,
+        OBJID_CLIENT,
+        CHILDID_SELF);
+}
+
 void applyTextEditorVisibility() {
     const int editorVisibility = g_showTextEditor ? SW_SHOW : SW_HIDE;
 
@@ -263,17 +282,19 @@ void applyTextEditorVisibility() {
     }
     if (g_textEdit != nullptr) {
         ShowWindow(g_textEdit, editorVisibility);
+        EnableWindow(
+            g_textEdit,
+            g_showTextEditor && !g_isConverting ? TRUE : FALSE);
     }
     if (g_textModeHelp != nullptr) {
         ShowWindow(g_textModeHelp, g_showTextEditor ? SW_HIDE : SW_SHOW);
     }
 
-    if (!g_showTextEditor && g_textEdit != nullptr &&
-        GetFocus() == g_textEdit && g_voiceCombo != nullptr) {
-        SetFocus(g_voiceCombo);
-    }
-
     layoutMainDialog(g_mainDialog);
+
+    // Do this for both directions. When the editor is hidden, focus must
+    // never remain on that now-invisible control or on the parent frame.
+    focusMainEntryPoint();
 }
 
 HMENU createApplicationMenu() {
@@ -454,7 +475,9 @@ void setConversionControls(bool converting) {
         EnableWindow(g_voiceCombo, converting ? FALSE : TRUE);
     }
     if (g_textEdit != nullptr) {
-        EnableWindow(g_textEdit, converting ? FALSE : TRUE);
+        EnableWindow(
+            g_textEdit,
+            !converting && g_showTextEditor ? TRUE : FALSE);
     }
     if (g_createButton != nullptr) {
         EnableWindow(g_createButton, converting ? FALSE : TRUE);
@@ -611,6 +634,10 @@ INT_PTR CALLBACK mainContentDialogProcedure(
 
         // The voice selector is the first tab stop in the dialog template.
         // Returning TRUE lets Windows set initial focus there.
+        return TRUE;
+
+    case WM_SETFOCUS:
+        focusMainEntryPoint();
         return TRUE;
 
     case WM_SIZE:
@@ -792,6 +819,17 @@ LRESULT CALLBACK mainWindowProcedure(
         }
         return 0;
     }
+
+    case WM_ACTIVATE:
+        if (LOWORD(wParam) != WA_INACTIVE) {
+            const HWND currentFocus = GetFocus();
+            if (currentFocus == window ||
+                currentFocus == g_mainDialog ||
+                currentFocus == nullptr) {
+                focusMainEntryPoint();
+            }
+        }
+        break;
 
     case WM_CLOSE:
         if (g_isConverting) {
