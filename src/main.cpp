@@ -5,8 +5,6 @@
 
 #include <algorithm>
 #include <filesystem>
-#include <fstream>
-#include <iterator>
 #include <limits>
 #include <memory>
 #include <stop_token>
@@ -470,7 +468,8 @@ HMENU createApplicationMenu() {
         return nullptr;
     }
 
-    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_OPEN_TEXT, L"&Open text...");
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_OPEN_TEXT, L"&Open book...");
+    AppendMenuW(fileMenu, MF_STRING, IDM_FILE_BATCH_CONVERT, L"Convert &multiple books...");
     AppendMenuW(fileMenu, MF_STRING, IDM_FILE_REFRESH_VOICES, L"&Refresh speech voices");
     AppendMenuW(fileMenu, MF_SEPARATOR, 0, nullptr);
     AppendMenuW(fileMenu, MF_STRING, IDM_FILE_OPTIONS, L"&Options...");
@@ -479,77 +478,6 @@ HMENU createApplicationMenu() {
     AppendMenuW(mainMenu, MF_POPUP, reinterpret_cast<UINT_PTR>(fileMenu), L"&File");
 
     return mainMenu;
-}
-
-bool decodeTextFile(const std::vector<char>& bytes, std::wstring& text) {
-    text.clear();
-
-    if (bytes.empty()) {
-        return true;
-    }
-
-    const auto* data = reinterpret_cast<const unsigned char*>(bytes.data());
-    const std::size_t size = bytes.size();
-
-    if (size >= 2 && data[0] == 0xFF && data[1] == 0xFE) {
-        if (((size - 2) % sizeof(wchar_t)) != 0) {
-            return false;
-        }
-
-        const auto* wideData = reinterpret_cast<const wchar_t*>(data + 2);
-        text.assign(wideData, wideData + (size - 2) / sizeof(wchar_t));
-        return true;
-    }
-
-    std::size_t offset = 0;
-    if (size >= 3 && data[0] == 0xEF && data[1] == 0xBB && data[2] == 0xBF) {
-        offset = 3;
-    }
-
-    if (size - offset > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
-        return false;
-    }
-
-    const int inputLength = static_cast<int>(size - offset);
-    if (inputLength == 0) {
-        return true;
-    }
-
-    int required = MultiByteToWideChar(
-        CP_UTF8,
-        MB_ERR_INVALID_CHARS,
-        reinterpret_cast<const char*>(data + offset),
-        inputLength,
-        nullptr,
-        0);
-
-    UINT codePage = CP_UTF8;
-    DWORD flags = MB_ERR_INVALID_CHARS;
-
-    if (required == 0) {
-        codePage = CP_ACP;
-        flags = 0;
-        required = MultiByteToWideChar(
-            codePage,
-            flags,
-            reinterpret_cast<const char*>(data + offset),
-            inputLength,
-            nullptr,
-            0);
-    }
-
-    if (required == 0) {
-        return false;
-    }
-
-    text.resize(static_cast<std::size_t>(required));
-    return MultiByteToWideChar(
-        codePage,
-        flags,
-        reinterpret_cast<const char*>(data + offset),
-        inputLength,
-        text.data(),
-        required) == required;
 }
 
 void openTextFile(HWND owner) {
@@ -806,7 +734,29 @@ void beginAudioConversion(HWND window) {
 
     const auto settings = g_settings;
     std::wstring destination;
-    if (!chooseAudioDestination(window, settings.outputContainer, destination)) {
+    if (!g_defaultOutputDirectory.empty()) {
+        std::filesystem::path automaticDestination;
+        std::string pathError;
+        if (!buildUniqueOutputPath(
+                std::filesystem::path(g_defaultOutputDirectory),
+                suggestedAudioBaseName(g_currentSourcePath),
+                settings.outputContainer,
+                automaticDestination,
+                pathError)) {
+            MessageBoxW(
+                window,
+                utf8ToWide(pathError).c_str(),
+                L"Default output folder",
+                MB_OK | MB_ICONERROR);
+            return;
+        }
+        destination = automaticDestination.wstring();
+    } else if (!chooseAudioDestination(
+            window,
+            settings.outputContainer,
+            suggestedAudioBaseName(g_currentSourcePath),
+            g_currentSourcePath.parent_path(),
+            destination)) {
         return;
     }
 
@@ -899,6 +849,279 @@ void beginAudioConversion(HWND window) {
                 completion->message =
                     L"Audio conversion failed: " + utf8ToWide(error);
             }
+
+            auto* result = completion.release();
+            if (!PostMessageW(
+                    window,
+                    kConversionFinishedMessage,
+                    0,
+                    reinterpret_cast<LPARAM>(result))) {
+                delete result;
+            }
+        });
+}
+
+
+void beginBatchConversion(HWND window) {
+    if (g_isConverting) {
+        return;
+    }
+
+    const int selectedItem = static_cast<int>(
+        SendMessageW(g_voiceCombo, CB_GETCURSEL, 0, 0));
+    if (selectedItem == CB_ERR) {
+        MessageBoxW(
+            window,
+            L"Select an installed SAPI 5 voice before starting a batch.",
+            L"Batch conversion",
+            MB_OK | MB_ICONWARNING);
+        SetFocus(g_voiceCombo);
+        return;
+    }
+
+    const LRESULT voiceIndex = SendMessageW(
+        g_voiceCombo,
+        CB_GETITEMDATA,
+        static_cast<WPARAM>(selectedItem),
+        0);
+    if (voiceIndex < 0 ||
+        static_cast<std::size_t>(voiceIndex) >= g_voices.size()) {
+        MessageBoxW(
+            window,
+            L"Refresh the speech voice list and try again.",
+            L"Batch conversion",
+            MB_OK | MB_ICONWARNING);
+        return;
+    }
+
+    const auto selectedVoice = g_voices[static_cast<std::size_t>(voiceIndex)];
+    if (selectedVoice.engine != spokenloom::speech::SpeechEngineKind::Sapi5) {
+        MessageBoxW(
+            window,
+            L"Batch conversion currently requires a SAPI 5 voice. "
+            L"Windows OneCore voice synthesis is a separate provider integration.",
+            L"Batch conversion",
+            MB_OK | MB_ICONINFORMATION);
+        return;
+    }
+
+    std::vector<std::filesystem::path> files;
+    if (!chooseBatchFiles(window, files)) {
+        return;
+    }
+
+    if (g_worker.joinable()) {
+        g_worker.join();
+    }
+
+    const auto settings = g_settings;
+    const std::wstring defaultOutputDirectory = g_defaultOutputDirectory;
+    g_stopSource = std::stop_source{};
+    const std::stop_token stopToken = g_stopSource.get_token();
+
+    g_isConverting = true;
+    g_batchCurrentIndex = 0;
+    g_batchTotal = files.size();
+    g_batchCurrentName.clear();
+    setConversionControls(true);
+    startProgressIndicator();
+    if (g_cancelButton != nullptr) {
+        SetFocus(g_cancelButton);
+    }
+
+    setStatus(
+        L"Batch queued: " + std::to_wstring(files.size()) +
+        L" books. Spokenloom will convert them one at a time using " +
+        voiceLabel(selectedVoice) + L".");
+
+    g_worker = std::thread(
+        [window,
+         files = std::move(files),
+         selectedVoice,
+         settings,
+         defaultOutputDirectory,
+         stopToken]() mutable {
+
+            auto completion = std::make_unique<ConversionCompletion>();
+            completion->batch = true;
+
+            std::wstring failureDetails;
+            constexpr std::size_t maximumReportedFailures = 12;
+
+            for (std::size_t index = 0; index < files.size(); ++index) {
+                if (stopToken.stop_requested()) {
+                    completion->cancelled = true;
+                    break;
+                }
+
+                const std::filesystem::path& sourcePath = files[index];
+                const std::wstring sourceName = sourcePath.filename().wstring();
+
+                auto* started = new BatchItemStarted{
+                    index + 1U,
+                    files.size(),
+                    sourceName
+                };
+                if (!PostMessageW(
+                        window,
+                        kBatchItemStartedMessage,
+                        0,
+                        reinterpret_cast<LPARAM>(started))) {
+                    delete started;
+                }
+
+                auto recordFailure = [&](const std::wstring& reason) {
+                    ++completion->failed;
+                    if (completion->failed <= maximumReportedFailures) {
+                        failureDetails += L"\n\n" + sourceName + L": " + reason;
+                    }
+                };
+
+                std::wstring documentText;
+                std::string importError;
+                bool imported = false;
+                try {
+                    imported = spokenloom::documents::readDocumentText(
+                        sourcePath,
+                        documentText,
+                        importError);
+                } catch (const std::exception& exception) {
+                    importError = std::string(
+                        "Document import raised an exception: ") + exception.what();
+                } catch (...) {
+                    importError = "Document import raised an unknown exception.";
+                }
+
+                if (!imported) {
+                    recordFailure(utf8ToWide(importError));
+                } else if (documentText.empty()) {
+                    recordFailure(L"The document did not contain any readable text.");
+                } else {
+                    const std::filesystem::path outputDirectory =
+                        defaultOutputDirectory.empty()
+                            ? sourcePath.parent_path()
+                            : std::filesystem::path(defaultOutputDirectory);
+
+                    std::filesystem::path destinationPath;
+                    std::string pathError;
+                    if (!buildUniqueOutputPath(
+                            outputDirectory,
+                            suggestedAudioBaseName(sourcePath),
+                            settings.outputContainer,
+                            destinationPath,
+                            pathError)) {
+                        recordFailure(utf8ToWide(pathError));
+                    } else {
+                        auto progress = [window, index, total = files.size()](
+                                            std::size_t completedCharacters,
+                                            std::size_t totalCharacters) {
+                            if (total == 0 || totalCharacters == 0) {
+                                return;
+                            }
+
+                            const std::size_t withinItem =
+                                (std::min)(completedCharacters * 100U / totalCharacters,
+                                           std::size_t{99});
+                            const std::size_t batchPosition =
+                                index * 100U + withinItem;
+                            const std::size_t percentage =
+                                (batchPosition * 95U) / (total * 100U);
+
+                            PostMessageW(
+                                window,
+                                kBatchProgressMessage,
+                                static_cast<WPARAM>((std::min)(
+                                    percentage, std::size_t{95})),
+                                0);
+                        };
+
+                        std::string conversionError;
+                        bool converted = false;
+                        try {
+                            if (settings.outputContainer ==
+                                spokenloom::audio::OutputContainer::OggOpus) {
+                                converted = spokenloom::audio::createSapi5Opus(
+                                    selectedVoice,
+                                    documentText,
+                                    destinationPath,
+                                    settings,
+                                    stopToken,
+                                    progress,
+                                    conversionError);
+                            } else {
+                                converted = spokenloom::audio::createSapi5Mp3(
+                                    selectedVoice,
+                                    documentText,
+                                    destinationPath,
+                                    settings,
+                                    stopToken,
+                                    progress,
+                                    conversionError);
+                            }
+                        } catch (const std::exception& exception) {
+                            conversionError = std::string(
+                                "Speech conversion raised an exception: ") +
+                                exception.what();
+                        } catch (...) {
+                            conversionError =
+                                "Speech conversion raised an unknown exception.";
+                        }
+
+                        if (converted) {
+                            ++completion->succeeded;
+                        } else if (stopToken.stop_requested()) {
+                            completion->cancelled = true;
+                            break;
+                        } else {
+                            recordFailure(utf8ToWide(conversionError));
+                        }
+                    }
+                }
+
+                const std::size_t completedItems = index + 1U;
+                const std::size_t overall =
+                    (completedItems * 95U) / files.size();
+                PostMessageW(
+                    window,
+                    kBatchProgressMessage,
+                    static_cast<WPARAM>((std::min)(overall, std::size_t{95})),
+                    0);
+
+                if (stopToken.stop_requested()) {
+                    completion->cancelled = true;
+                    break;
+                }
+            }
+
+            completion->cancelled =
+                completion->cancelled || stopToken.stop_requested();
+            completion->success = true;
+
+            std::wstring summary =
+                L"Batch conversion finished.\n\nSucceeded: " +
+                std::to_wstring(completion->succeeded) +
+                L"\nFailed: " + std::to_wstring(completion->failed);
+
+            if (completion->cancelled) {
+                summary += L"\n\nThe batch was cancelled. Completed files have been kept; "
+                           L"the file being generated was removed.";
+            } else if (completion->failed == 0) {
+                summary += L"\n\nAll selected books were converted successfully.";
+            } else {
+                summary += L"\n\nFailed files were skipped so the remaining books could continue.";
+            }
+
+            if (!failureDetails.empty()) {
+                summary += L"\n\nFailure details:";
+                summary += failureDetails;
+                if (completion->failed > maximumReportedFailures) {
+                    summary += L"\n\nAdditional failures: " +
+                        std::to_wstring(
+                            completion->failed - maximumReportedFailures);
+                }
+            }
+
+            completion->message = std::move(summary);
 
             auto* result = completion.release();
             if (!PostMessageW(
@@ -1050,6 +1273,12 @@ LRESULT CALLBACK mainWindowProcedure(
             }
             return 0;
 
+        case IDM_FILE_BATCH_CONVERT:
+            if (!g_isConverting) {
+                beginBatchConversion(window);
+            }
+            return 0;
+
         case IDM_FILE_REFRESH_VOICES:
             if (!g_isConverting) {
                 refreshVoices();
@@ -1062,13 +1291,24 @@ LRESULT CALLBACK mainWindowProcedure(
                     g_instance,
                     window,
                     g_settings,
-                    g_showTextEditor) == IDOK) {
+                    g_showTextEditor,
+                    g_defaultOutputDirectory) == IDOK) {
+                saveDefaultOutputDirectory();
                 applyTextEditorVisibility();
                 setStatus(
-                    L"Output settings: " + channelName(g_settings.outputChannels) +
+                    L"Output settings: " +
+                    (g_settings.outputContainer ==
+                        spokenloom::audio::OutputContainer::OggOpus
+                        ? std::wstring(L"Ogg Opus")
+                        : std::wstring(L"MP3")) +
+                    L", " + channelName(g_settings.outputChannels) +
                     L", " + std::to_wstring(g_settings.outputSampleRateHz) +
                     L" Hz, " + std::to_wstring(g_settings.targetBitrateBps) +
-                    L" bits per second. Text editor " +
+                    L" bits per second. Default output folder: " +
+                    (g_defaultOutputDirectory.empty()
+                        ? std::wstring(L"not set; choose a location for each single conversion")
+                        : g_defaultOutputDirectory) +
+                    L". Text editor " +
                     (g_showTextEditor ? L"shown." :
                         L"hidden; use File > Open text to load a book."));
             }
@@ -1096,6 +1336,36 @@ LRESULT CALLBACK mainWindowProcedure(
         }
         break;
 
+    case kBatchItemStartedMessage: {
+        std::unique_ptr<BatchItemStarted> item(
+            reinterpret_cast<BatchItemStarted*>(lParam));
+        if (item) {
+            g_batchCurrentIndex = item->index;
+            g_batchTotal = item->total;
+            g_batchCurrentName = item->name;
+            setStatus(
+                L"Batch conversion: book " +
+                std::to_wstring(item->index) + L" of " +
+                std::to_wstring(item->total) + L": " + item->name);
+        }
+        return 0;
+    }
+
+    case kBatchProgressMessage: {
+        const int progress = static_cast<int>(wParam);
+        setProgressValue(progress);
+        if (progress >= g_lastAnnouncedProgress + 10 || progress == 95) {
+            g_lastAnnouncedProgress = progress;
+            setStatus(
+                L"Batch conversion: " + std::to_wstring(progress) +
+                L" percent complete. Book " +
+                std::to_wstring(g_batchCurrentIndex) + L" of " +
+                std::to_wstring(g_batchTotal) + L": " +
+                g_batchCurrentName);
+        }
+        return 0;
+    }
+
     case kConversionProgressMessage: {
         const int progress = static_cast<int>(wParam);
         setProgressValue(progress);
@@ -1121,6 +1391,33 @@ LRESULT CALLBACK mainWindowProcedure(
 
         g_isConverting = false;
         setConversionControls(false);
+
+        if (completion->batch) {
+            if (!completion->cancelled) {
+                setProgressValue(100);
+            } else if (g_progressBar != nullptr) {
+                SendMessageW(g_progressBar, PBM_SETMARQUEE, FALSE, 0);
+                SendMessageW(g_progressBar, PBM_SETSTATE, PBST_PAUSED, 0);
+                NotifyWinEvent(
+                    EVENT_OBJECT_VALUECHANGE,
+                    g_progressBar,
+                    OBJID_CLIENT,
+                    CHILDID_SELF);
+            }
+
+            setStatus(completion->message);
+            MessageBoxW(
+                window,
+                completion->message.c_str(),
+                completion->cancelled || completion->failed > 0
+                    ? L"Batch conversion finished with issues"
+                    : L"Batch conversion complete",
+                MB_OK | (completion->cancelled || completion->failed > 0
+                    ? MB_ICONWARNING
+                    : MB_ICONINFORMATION));
+            focusMainEntryPoint();
+            return 0;
+        }
 
         if (completion->success) {
             setProgressValue(100);
@@ -1223,6 +1520,7 @@ int WINAPI wWinMain(
     }
 
     g_instance = instance;
+    loadDefaultOutputDirectory();
 
     INITCOMMONCONTROLSEX commonControls{};
     commonControls.dwSize = sizeof(commonControls);

@@ -95,6 +95,7 @@ target_link_libraries(Spokenloom PRIVATE
     pugixml::pugixml
     ntquery
     shell32
+    advapi32
 )
 
 if(MSVC)

@@ -35,7 +35,7 @@ BEGIN
     LTEXT           "MP3 requires a bitrate exposed by Windows. Opus accepts 500 to 512000 bps. Values are never rounded.",
                     IDC_BITRATE_HELP, 8, 174, 362, 22
 
-    LTEXT           "Default output folder:", -1, 8, 207, 100, 12
+    LTEXT           "&Default output folder:", IDC_DEFAULT_OUTPUT_DIRECTORY_LABEL, 8, 207, 100, 12
     EDITTEXT        IDC_DEFAULT_OUTPUT_DIRECTORY, 112, 204, 226, 18,
                     ES_AUTOHSCROLL | WS_TABSTOP
     PUSHBUTTON      "&Browse...", IDC_BROWSE_OUTPUT_DIRECTORY,
