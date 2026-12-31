@@ -75,7 +75,8 @@ bool writeCompoundStream(
 bool createLegacyDoc(
     const std::filesystem::path& path,
     const std::string& ansiText,
-    const std::wstring& unicodeText) {
+    const std::wstring& unicodeText,
+    bool useOneTable = false) {
 
     constexpr std::size_t kCompressedTextOffset = 1024U;
     constexpr std::size_t kUnicodeTextOffset = 1536U;
@@ -96,7 +97,11 @@ bool createLegacyDoc(
     putLittleEndian16(wordDocument, 0U, 0xA5ECU);
     putLittleEndian16(wordDocument, 2U, 0x00C1U);
     putLittleEndian16(wordDocument, 6U, 0x0409U);
-    putLittleEndian16(wordDocument, 10U, 0U);
+    putLittleEndian16(
+        wordDocument,
+        10U,
+        static_cast<std::uint16_t>(0x1000U | (useOneTable ? 0x0200U : 0U)));
+    putLittleEndian16(wordDocument, 12U, 0x00BFU);
 
     putLittleEndian16(wordDocument, 32U, 14U);
     putLittleEndian16(wordDocument, 62U, 22U);
@@ -182,7 +187,10 @@ bool createLegacyDoc(
     if (created) {
         created = writeCompoundStream(
                       storage.Get(), L"WordDocument", wordDocument) &&
-            writeCompoundStream(storage.Get(), L"0Table", tableStream) &&
+            writeCompoundStream(
+                storage.Get(),
+                useOneTable ? L"1Table" : L"0Table",
+                tableStream) &&
             SUCCEEDED(storage->Commit(STGC_DEFAULT));
     }
 
@@ -280,6 +288,8 @@ int main() {
     const auto directory = std::filesystem::temp_directory_path();
     const auto docx = directory / "Spokenloom-DocumentReader-Probe.docx";
     const auto legacyDoc = directory / "Spokenloom-DocumentReader-Probe.doc";
+    const auto legacyOneTableDoc =
+        directory / "Spokenloom-DocumentReader-1Table-Probe.doc";
     const auto brokenDoc = directory / "Spokenloom-DocumentReader-Broken.doc";
     const auto epub = directory / "Spokenloom-DocumentReader-Probe.epub";
     const auto txt = directory / "Spokenloom-DocumentReader-Probe.txt";
@@ -305,6 +315,12 @@ int main() {
         legacyDoc,
         legacyAnsiText,
         legacyUnicodeText);
+
+    const bool legacyOneTableDocCreated = createLegacyDoc(
+        legacyOneTableDoc,
+        legacyAnsiText,
+        legacyUnicodeText,
+        true);
 
     const std::string containerXml =
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
@@ -357,7 +373,8 @@ int main() {
         output << "This is not a Word compound document.";
     }
 
-    if (!docxCreated || !epubCreated || !legacyDocCreated) {
+    if (!docxCreated || !epubCreated ||
+        !legacyDocCreated || !legacyOneTableDocCreated) {
         std::cerr << "Could not create document importer test fixtures.\n";
         return 2;
     }
@@ -399,6 +416,11 @@ int main() {
         L"Legacy ANSI \u2014 Word.",
         L"Unicode \u03A9.",
         "DOC main-story extraction across compressed ANSI and UTF-16 pieces") && ok;
+
+    ok = checkDocument(
+        legacyOneTableDoc,
+        L"Unicode \u03A9.",
+        "DOC 1Table stream selection") && ok;
     ok = checkDocument(
         txt,
         L"Plain text importer works.",
@@ -434,6 +456,7 @@ int main() {
     std::error_code ignored;
     std::filesystem::remove(docx, ignored);
     std::filesystem::remove(legacyDoc, ignored);
+    std::filesystem::remove(legacyOneTableDoc, ignored);
     std::filesystem::remove(brokenDoc, ignored);
     std::filesystem::remove(epub, ignored);
     std::filesystem::remove(txt, ignored);
