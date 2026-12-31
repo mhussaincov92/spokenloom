@@ -33,3 +33,20 @@ jobs:
           name: Spokenloom-windows-x64
           path: build/Release/Spokenloom.exe
           if-no-files-found: error
+
+  mp3-runtime-windows-2022:
+    name: MP3 runtime test (Windows Server 2022)
+    runs-on: windows-2022
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build runtime probe
+        run: cmake --build build --config Release --target SpokenloomMp3RuntimeProbe
+
+      - name: Run Media Foundation MP3 runtime probe
+        run: .\build\Release\SpokenloomMp3RuntimeProbe.exe
