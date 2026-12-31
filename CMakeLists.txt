@@ -158,7 +158,6 @@ add_executable(Spokenloom WIN32
     src/app/SpeechServiceDialog.cpp
     src/speech/SapiRateAdjustment.cpp
     src/speech/OpenAiCompatibleDiscovery.cpp
-    src/speech/OpenAiCompatibleDiscovery.cpp
     src/speech/OpenAiCompatibleRequest.cpp
     src/speech/OpenAiCompatibleSpeechProvider.cpp
     src/speech/VoiceCatalog.cpp
@@ -281,6 +280,7 @@ endif()
 # Verify the OpenAI-compatible request contract without requiring a live provider.
 add_executable(SpokenloomOpenAiCompatibleRuntimeProbe
     tests/OpenAiCompatibleRuntimeProbe.cpp
+    src/speech/OpenAiCompatibleDiscovery.cpp
     src/speech/OpenAiCompatibleRequest.cpp
     src/speech/OpenAiCompatibleSpeechProvider.cpp
     src/speech/Sapi5SpeechProvider.cpp
