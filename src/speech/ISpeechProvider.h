@@ -29,6 +29,10 @@ struct SpeechProviderInfo {
     bool requiresNetwork{false};
 };
 
+struct SpeechRequest {
+    audio::AudioFormat outputFormat;
+};
+
 class ISpeechProvider {
 public:
     virtual ~ISpeechProvider() = default;
@@ -39,6 +43,7 @@ public:
     // stopToken and stop promptly when cancellation is requested.
     virtual bool generate(
         std::wstring_view text,
+        const SpeechRequest& request,
         IAudioStreamSink& sink,
         std::stop_token stopToken,
         std::string& error) = 0;
