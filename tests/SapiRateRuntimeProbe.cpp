@@ -84,8 +84,6 @@ bool synthesizeAtRate(ISpVoice* voice, int rate) {
 
     result = voice->Speak(
         L"Spokenloom speaking-rate integration test.", SPF_DEFAULT, nullptr);
-    const HRESULT detachResult = voice->SetOutput(nullptr, FALSE);
-    speechStream.Reset();
 
     if (FAILED(result)) {
         std::cerr << "FAIL: SAPI synthesis failed at rate " << rate
@@ -93,11 +91,10 @@ bool synthesizeAtRate(ISpVoice* voice, int rate) {
                   << ").\n";
         return false;
     }
-    if (FAILED(detachResult)) {
-        std::cerr << "FAIL: Could not detach the SAPI output stream.\n";
-        return false;
-    }
 
+    // Keep this in-memory stream attached while inspecting it. Replacing it
+    // with the next test stream releases the previous output; setting a null
+    // output is not supported consistently by installed SAPI voices.
     STATSTG status{};
     result = memoryStream->Stat(&status, STATFLAG_NONAME);
     if (FAILED(result) || status.cbSize.QuadPart == 0 ||
