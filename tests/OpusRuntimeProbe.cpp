@@ -1,0 +1,293 @@
+#include <algorithm>
+#include <cstdint>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <string>
+#include <vector>
+
+#include "audio/OggOpusEncoder.h"
+
+namespace {
+
+std::uint32_t readLe32(const std::vector<unsigned char>& bytes, std::size_t offset) {
+    return static_cast<std::uint32_t>(bytes[offset]) |
+        (static_cast<std::uint32_t>(bytes[offset + 1]) << 8U) |
+        (static_cast<std::uint32_t>(bytes[offset + 2]) << 16U) |
+        (static_cast<std::uint32_t>(bytes[offset + 3]) << 24U);
+}
+
+std::uint64_t readLe64(const std::vector<unsigned char>& bytes, std::size_t offset) {
+    std::uint64_t value = 0;
+    for (unsigned int index = 0; index < 8; ++index) {
+        value |= static_cast<std::uint64_t>(bytes[offset + index]) << (index * 8U);
+    }
+    return value;
+}
+
+std::uint32_t oggCrc(const std::vector<unsigned char>& page) {
+    std::uint32_t crc = 0;
+    for (const unsigned char value : page) {
+        crc ^= static_cast<std::uint32_t>(value) << 24U;
+        for (int bit = 0; bit < 8; ++bit) {
+            crc = (crc & 0x80000000U) != 0
+                ? (crc << 1U) ^ 0x04c11db7U
+                : crc << 1U;
+        }
+    }
+    return crc;
+}
+
+struct OggInspection {
+    bool valid{false};
+    bool hasOpusHead{false};
+    bool hasOpusTags{false};
+    bool hasAudioPacket{false};
+    bool firstPageHasBos{false};
+    bool lastPageHasEos{false};
+    std::uint64_t finalGranulePosition{0};
+    std::uint16_t preSkip{0};
+    std::uint32_t inputRate{0};
+    std::size_t pageCount{0};
+    std::string error;
+};
+
+OggInspection inspectOggOpus(const std::filesystem::path& path) {
+    OggInspection result;
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        result.error = "Could not open generated Ogg file.";
+        return result;
+    }
+
+    const std::vector<unsigned char> bytes(
+        std::istreambuf_iterator<char>(input),
+        std::istreambuf_iterator<char>());
+
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        if (bytes.size() - offset < 27U ||
+            std::memcmp(bytes.data() + offset, "OggS", 4) != 0) {
+            result.error = "Ogg capture pattern or fixed page header is invalid.";
+            return result;
+        }
+
+        if (bytes[offset + 4] != 0) {
+            result.error = "Unsupported Ogg page version.";
+            return result;
+        }
+
+        const std::size_t segmentCount = bytes[offset + 26];
+        if (bytes.size() - offset < 27U + segmentCount) {
+            result.error = "Ogg segment table is truncated.";
+            return result;
+        }
+
+        std::size_t bodySize = 0;
+        for (std::size_t index = 0; index < segmentCount; ++index) {
+            bodySize += bytes[offset + 27U + index];
+        }
+
+        const std::size_t pageSize = 27U + segmentCount + bodySize;
+        if (bytes.size() - offset < pageSize) {
+            result.error = "Ogg page body is truncated.";
+            return result;
+        }
+
+        std::vector<unsigned char> page(
+            bytes.begin() + static_cast<std::ptrdiff_t>(offset),
+            bytes.begin() + static_cast<std::ptrdiff_t>(offset + pageSize));
+        const std::uint32_t storedCrc = readLe32(page, 22);
+        std::fill(page.begin() + 22, page.begin() + 26, 0);
+        if (oggCrc(page) != storedCrc) {
+            result.error = "Ogg page checksum does not match.";
+            return result;
+        }
+
+        const unsigned char flags = bytes[offset + 5];
+        const std::uint64_t granule = readLe64(bytes, offset + 6);
+        const std::size_t bodyOffset = offset + 27U + segmentCount;
+
+        if (result.pageCount == 0) {
+            result.firstPageHasBos = (flags & 0x02U) != 0;
+            if (bodySize >= 19U &&
+                std::memcmp(bytes.data() + bodyOffset, "OpusHead", 8) == 0) {
+                result.hasOpusHead = true;
+                result.preSkip = static_cast<std::uint16_t>(
+                    bytes[bodyOffset + 10] |
+                    (static_cast<std::uint16_t>(bytes[bodyOffset + 11]) << 8U));
+                result.inputRate = readLe32(bytes, bodyOffset + 12);
+            }
+        } else if (result.pageCount == 1) {
+            result.hasOpusTags = bodySize >= 8U &&
+                std::memcmp(bytes.data() + bodyOffset, "OpusTags", 8) == 0;
+        } else {
+            result.hasAudioPacket = result.hasAudioPacket || bodySize > 0;
+        }
+
+        result.lastPageHasEos = (flags & 0x04U) != 0;
+        result.finalGranulePosition = granule;
+        ++result.pageCount;
+        offset += pageSize;
+    }
+
+    result.valid = offset == bytes.size() &&
+        result.pageCount >= 4U &&
+        result.firstPageHasBos &&
+        result.hasOpusHead &&
+        result.hasOpusTags &&
+        result.hasAudioPacket &&
+        result.lastPageHasEos;
+    if (!result.valid && result.error.empty()) {
+        result.error = "Ogg Opus headers, audio packets, or EOS page are missing.";
+    }
+    return result;
+}
+
+bool runEncodingCase(
+    std::uint32_t sampleRate,
+    spokenloom::audio::ChannelLayout channels,
+    std::uint32_t bitrate,
+    const std::filesystem::path& destination) {
+
+    using namespace spokenloom::audio;
+
+    EncoderSettings settings;
+    settings.outputContainer = OutputContainer::OggOpus;
+    settings.outputSampleRateHz = sampleRate;
+    settings.outputChannels = channels;
+    settings.targetBitrateBps = bitrate;
+
+    const std::size_t channelCount =
+        channels == ChannelLayout::Stereo ? 2U : 1U;
+    const std::size_t frameCount = static_cast<std::size_t>(sampleRate) * 3U / 4U;
+    std::vector<std::int16_t> samples(frameCount * channelCount);
+
+    for (std::size_t frame = 0; frame < frameCount; ++frame) {
+        const double time = static_cast<double>(frame) / sampleRate;
+        for (std::size_t channel = 0; channel < channelCount; ++channel) {
+            const double frequency = channel == 0 ? 440.0 : 660.0;
+            const double wave = std::sin(time * frequency * 6.283185307179586);
+            samples[frame * channelCount + channel] =
+                static_cast<std::int16_t>(wave * 6000.0);
+        }
+    }
+
+    OggOpusEncoder encoder;
+    std::string error;
+    if (!encoder.begin(destination, settings, error)) {
+        std::cerr << "Opus begin failed: " << error << "\n";
+        return false;
+    }
+
+    // Feed irregular block sizes so the encoder must retain incomplete
+    // 20 ms frames between calls.
+    std::size_t frameOffset = 0;
+    constexpr std::size_t blockFrames = 733;
+    while (frameOffset < frameCount) {
+        const std::size_t framesThisBlock =
+            (std::min)(blockFrames, frameCount - frameOffset);
+        const auto block = std::span<const std::int16_t>(
+            samples.data() + frameOffset * channelCount,
+            framesThisBlock * channelCount);
+        if (!encoder.writePcm16(block, error)) {
+            std::cerr << "Opus write failed: " << error << "\n";
+            encoder.abort();
+            return false;
+        }
+        frameOffset += framesThisBlock;
+    }
+
+    if (!encoder.finish(error)) {
+        std::cerr << "Opus finish failed: " << error << "\n";
+        encoder.abort();
+        return false;
+    }
+
+    const OggInspection inspection = inspectOggOpus(destination);
+    const std::uint64_t expectedGranule =
+        inspection.preSkip + frameCount * 48'000ULL / sampleRate;
+    const bool correct = inspection.valid &&
+        inspection.inputRate == sampleRate &&
+        inspection.finalGranulePosition == expectedGranule;
+
+    if (!correct) {
+        std::cerr << "Generated Ogg Opus validation failed: "
+                  << (inspection.error.empty()
+                      ? "granule position or input rate mismatch"
+                      : inspection.error)
+                  << "\n";
+    } else {
+        std::cout << "PASS: " << sampleRate << " Hz, "
+                  << (channelCount == 1 ? "mono" : "stereo")
+                  << ", " << bitrate << " bps; "
+                  << inspection.pageCount << " Ogg pages; "
+                  << "final granule position " << inspection.finalGranulePosition
+                  << "\n";
+    }
+
+    std::error_code ignored;
+    std::filesystem::remove(destination, ignored);
+    return correct;
+}
+
+bool runRejectedConfiguration(
+    std::uint32_t sampleRate,
+    std::uint32_t bitrate,
+    const std::filesystem::path& destination) {
+
+    using namespace spokenloom::audio;
+
+    EncoderSettings settings;
+    settings.outputContainer = OutputContainer::OggOpus;
+    settings.outputSampleRateHz = sampleRate;
+    settings.targetBitrateBps = bitrate;
+
+    OggOpusEncoder encoder;
+    std::string error;
+    const bool accepted = encoder.begin(destination, settings, error);
+    encoder.abort();
+
+    std::error_code ignored;
+    const bool fileExists = std::filesystem::exists(destination, ignored);
+    if (accepted || fileExists || error.empty()) {
+        std::cerr << "Invalid Opus settings were accepted or left a partial file.\n";
+        std::filesystem::remove(destination, ignored);
+        return false;
+    }
+
+    std::cout << "PASS: rejected unsupported Opus settings without leaving an output file.\n";
+    return true;
+}
+
+} // namespace
+
+int main() {
+    const auto directory = std::filesystem::temp_directory_path();
+    const bool mono = runEncodingCase(
+        48'000,
+        spokenloom::audio::ChannelLayout::Mono,
+        64'000,
+        directory / "Spokenloom-Opus-Mono-Probe.opus");
+    const bool stereo = runEncodingCase(
+        24'000,
+        spokenloom::audio::ChannelLayout::Stereo,
+        96'000,
+        directory / "Spokenloom-Opus-Stereo-Probe.opus");
+    const bool unsupportedRate = runRejectedConfiguration(
+        32'000,
+        64'000,
+        directory / "Spokenloom-Opus-Invalid-Rate.opus");
+    const bool unsupportedBitrate = runRejectedConfiguration(
+        48'000,
+        100,
+        directory / "Spokenloom-Opus-Invalid-Bitrate.opus");
+
+    if (!mono || !stereo || !unsupportedRate || !unsupportedBitrate) {
+        return 1;
+    }
+
+    std::cout << "PASS: all Ogg Opus runtime checks succeeded.\n";
+    return 0;
+}
