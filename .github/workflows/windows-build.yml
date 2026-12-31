@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - 'feature/**'
   pull_request:
 
 permissions:
@@ -26,6 +27,9 @@ jobs:
 
       - name: Run Media Foundation MP3 runtime probe
         run: .\build\Release\SpokenloomMp3RuntimeProbe.exe
+
+      - name: Run Ogg Opus encoder runtime tests
+        run: .\build\Release\SpokenloomOpusRuntimeProbe.exe
 
       - name: Upload executable
         uses: actions/upload-artifact@v4
