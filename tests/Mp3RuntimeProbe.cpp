@@ -3,7 +3,6 @@
 #include <mferror.h>
 #include <mfidl.h>
 #include <mftransform.h>
-#include <mmreg.h>
 
 #include <wrl/client.h>
 
@@ -108,34 +107,57 @@ HRESULT makeProductMp3OutputType(IMFMediaType** result) {
     }
     *result = nullptr;
 
-    HRESULT hr = MFCreateMediaType(result);
+    const DWORD enumFlags =
+        (MFT_ENUM_FLAG_ALL & ~MFT_ENUM_FLAG_FIELDOFUSE) |
+        MFT_ENUM_FLAG_SORTANDFILTER;
+
+    ComPtr<IMFCollection> availableTypes;
+    HRESULT hr = MFTranscodeGetAudioOutputAvailableTypes(
+        MFAudioFormat_MP3,
+        enumFlags,
+        nullptr,
+        availableTypes.GetAddressOf());
     if (FAILED(hr)) {
         return hr;
     }
 
-    MPEGLAYER3WAVEFORMAT waveFormat{};
-    waveFormat.wfx.wFormatTag = WAVE_FORMAT_MPEGLAYER3;
-    waveFormat.wfx.nChannels = 1;
-    waveFormat.wfx.nSamplesPerSec = 48'000;
-    waveFormat.wfx.nAvgBytesPerSec = 128'000 / 8;
-    waveFormat.wfx.nBlockAlign = 1;
-    waveFormat.wfx.wBitsPerSample = 0;
-    waveFormat.wfx.cbSize = MPEGLAYER3_WFX_EXTRA_BYTES;
-    waveFormat.wID = MPEGLAYER3_ID_MPEG;
-    waveFormat.fdwFlags = MPEGLAYER3_FLAG_PADDING_ISO;
-    waveFormat.nBlockSize = 384;
-    waveFormat.nFramesPerBlock = 1;
-    waveFormat.nCodecDelay = 0;
-
-    hr = MFInitMediaTypeFromWaveFormatEx(
-        *result,
-        &waveFormat.wfx,
-        static_cast<UINT32>(sizeof(waveFormat)));
+    DWORD count = 0;
+    hr = availableTypes->GetElementCount(&count);
     if (FAILED(hr)) {
-        (*result)->Release();
-        *result = nullptr;
+        return hr;
     }
-    return hr;
+
+    for (DWORD index = 0; index < count; ++index) {
+        ComPtr<IUnknown> element;
+        hr = availableTypes->GetElement(index, element.GetAddressOf());
+        if (FAILED(hr)) {
+            continue;
+        }
+
+        ComPtr<IMFMediaType> candidate;
+        hr = element.As(&candidate);
+        if (FAILED(hr)) {
+            continue;
+        }
+
+        UINT32 rate = 0;
+        UINT32 channels = 0;
+        UINT32 averageBytes = 0;
+        if (FAILED(candidate->GetUINT32(
+                MF_MT_AUDIO_SAMPLES_PER_SECOND, &rate)) ||
+            FAILED(candidate->GetUINT32(
+                MF_MT_AUDIO_NUM_CHANNELS, &channels)) ||
+            FAILED(candidate->GetUINT32(
+                MF_MT_AUDIO_AVG_BYTES_PER_SECOND, &averageBytes))) {
+            continue;
+        }
+
+        if (rate == 48'000 && channels == 1 && averageBytes == 16'000) {
+            return candidate.CopyTo(result);
+        }
+    }
+
+    return MF_E_INVALIDMEDIATYPE;
 }
 
 HRESULT makeDocumentedPcmType(IMFMediaType** result, bool includeOptionalAttributes) {
