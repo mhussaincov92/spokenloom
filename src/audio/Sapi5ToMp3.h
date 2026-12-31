@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <filesystem>
+#include <functional>
 #include <stop_token>
 #include <string>
 #include <string_view>
@@ -16,6 +18,7 @@ namespace spokenloom::audio {
     const std::filesystem::path& destination,
     const EncoderSettings& settings,
     std::stop_token stopToken,
+    std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
     std::string& error);
 
 } // namespace spokenloom::audio
