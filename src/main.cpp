@@ -601,8 +601,9 @@ void beginAudioConversion(HWND window) {
     GetWindowTextW(g_textEdit, text.data(), textLength + 1);
     text.resize(static_cast<std::size_t>(textLength));
 
+    const auto settings = g_settings;
     std::wstring destination;
-    if (!chooseMp3Destination(window, destination)) {
+    if (!chooseAudioDestination(window, settings.outputContainer, destination)) {
         return;
     }
 
@@ -612,7 +613,6 @@ void beginAudioConversion(HWND window) {
 
     g_stopSource = std::stop_source{};
     const std::stop_token stopToken = g_stopSource.get_token();
-    const auto settings = g_settings;
 
     g_isConverting = true;
     setConversionControls(true);
@@ -621,8 +621,12 @@ void beginAudioConversion(HWND window) {
         SetFocus(g_cancelButton);
     }
 
+    const std::wstring outputDescription =
+        settings.outputContainer == spokenloom::audio::OutputContainer::OggOpus
+            ? L"Ogg Opus"
+            : L"MP3";
     setStatus(
-        L"Generating speech and encoding the MP3 with " +
+        L"Generating speech and encoding " + outputDescription + L" with " +
         (selectedVoice.vendor.empty()
             ? selectedVoice.displayName
             : selectedVoice.vendor + L" — " + selectedVoice.displayName) +
@@ -636,43 +640,61 @@ void beginAudioConversion(HWND window) {
             completion->destination = destination;
 
             std::string error;
-            completion->success = spokenloom::audio::createSapi5Mp3(
-                selectedVoice,
-                text,
-                std::filesystem::path(destination),
-                settings,
-                stopToken,
-                [window](std::size_t completedCharacters,
-                         std::size_t totalCharacters) {
-                    if (totalCharacters == 0) {
-                        return;
-                    }
+            auto progress = [window](std::size_t completedCharacters,
+                                     std::size_t totalCharacters) {
+                if (totalCharacters == 0) {
+                    return;
+                }
 
-                    // Reserve the final five percent for MP3 finalisation.
-                    const std::size_t progress =
-                        (completedCharacters * 95U) / totalCharacters;
-                    PostMessageW(
-                        window,
-                        kConversionProgressMessage,
-                        static_cast<WPARAM>((std::min)(
-                            progress, std::size_t{95})),
-                        0);
-                },
-                error);
+                // Reserve the final five percent for encoder finalisation.
+                const std::size_t progressValue =
+                    (completedCharacters * 95U) / totalCharacters;
+                PostMessageW(
+                    window,
+                    kConversionProgressMessage,
+                    static_cast<WPARAM>((std::min)(
+                        progressValue, std::size_t{95})),
+                    0);
+            };
+
+            if (settings.outputContainer ==
+                spokenloom::audio::OutputContainer::OggOpus) {
+                completion->success = spokenloom::audio::createSapi5Opus(
+                    selectedVoice,
+                    text,
+                    std::filesystem::path(destination),
+                    settings,
+                    stopToken,
+                    progress,
+                    error);
+            } else {
+                completion->success = spokenloom::audio::createSapi5Mp3(
+                    selectedVoice,
+                    text,
+                    std::filesystem::path(destination),
+                    settings,
+                    stopToken,
+                    progress,
+                    error);
+            }
 
             completion->cancelled = !completion->success &&
                 stopToken.stop_requested();
 
             if (completion->success) {
                 completion->message =
-                    L"Conversion complete. Your MP3 has been saved to:\n" +
-                    destination;
+                    L"Conversion complete. Your " +
+                    (settings.outputContainer ==
+                        spokenloom::audio::OutputContainer::OggOpus
+                        ? std::wstring(L"Ogg Opus file")
+                        : std::wstring(L"MP3 file")) +
+                    L" has been saved to:\n" + destination;
             } else if (completion->cancelled) {
                 completion->message =
                     L"Conversion cancelled. The incomplete MP3 was removed.";
             } else {
                 completion->message =
-                    L"MP3 conversion failed: " + utf8ToWide(error);
+                    L"Audio conversion failed: " + utf8ToWide(error);
             }
 
             auto* result = completion.release();
@@ -926,7 +948,7 @@ LRESULT CALLBACK mainWindowProcedure(
                 MessageBoxW(
                     window,
                     completion->message.c_str(),
-                    L"MP3 conversion failed",
+                    L"Audio conversion failed",
                     MB_OK | MB_ICONERROR);
             }
         }
