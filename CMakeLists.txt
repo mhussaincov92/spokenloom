@@ -12,7 +12,102 @@ endif()
 
 enable_language(RC)
 
+option(SPOKENLOOM_ENABLE_PDFIUM
+    "Bundle the local PDFium text reader into the Spokenloom executable"
+    ON
+)
+
 include(FetchContent)
+
+# Pin the upstream Windows x64 PDFium binary and validate its checksum.
+# Embed the DLL and all supplied notice text into the single executable.
+if(SPOKENLOOM_ENABLE_PDFIUM)
+    if(NOT CMAKE_SIZEOF_VOID_P EQUAL 8)
+        message(FATAL_ERROR "Bundled PDFium is currently configured for Windows x64 only.")
+    endif()
+
+    set(SPOKENLOOM_PDFIUM_RELEASE "chromium/8244")
+    set(SPOKENLOOM_PDFIUM_URL
+        "https://github.com/bblanchon/pdfium-binaries/releases/download/chromium/8244/pdfium-win-x64.tgz")
+    set(SPOKENLOOM_PDFIUM_SHA256
+        "10b05c6add7e0cdc5d675321b794215356c3ec48bff410c673d62a83538b798b")
+    set(SPOKENLOOM_PDFIUM_ARCHIVE "${CMAKE_BINARY_DIR}/_deps/pdfium-win-x64.tgz")
+    set(SPOKENLOOM_PDFIUM_DIR "${CMAKE_BINARY_DIR}/_deps/pdfium-win-x64")
+    set(SPOKENLOOM_PDFIUM_DLL "${SPOKENLOOM_PDFIUM_DIR}/bin/pdfium.dll")
+
+    file(MAKE_DIRECTORY "${CMAKE_BINARY_DIR}/_deps")
+    if(NOT EXISTS "${SPOKENLOOM_PDFIUM_ARCHIVE}")
+        file(DOWNLOAD
+            "${SPOKENLOOM_PDFIUM_URL}"
+            "${SPOKENLOOM_PDFIUM_ARCHIVE}"
+            EXPECTED_HASH "SHA256=${SPOKENLOOM_PDFIUM_SHA256}"
+            TLS_VERIFY ON
+            SHOW_PROGRESS
+            STATUS SPOKENLOOM_PDFIUM_DOWNLOAD_STATUS)
+        list(GET SPOKENLOOM_PDFIUM_DOWNLOAD_STATUS 0 SPOKENLOOM_PDFIUM_DOWNLOAD_CODE)
+        if(NOT SPOKENLOOM_PDFIUM_DOWNLOAD_CODE EQUAL 0)
+            list(GET SPOKENLOOM_PDFIUM_DOWNLOAD_STATUS 1 SPOKENLOOM_PDFIUM_DOWNLOAD_MESSAGE)
+            message(FATAL_ERROR "Could not download the pinned PDFium package: ${SPOKENLOOM_PDFIUM_DOWNLOAD_MESSAGE}")
+        endif()
+    endif()
+
+    file(SHA256 "${SPOKENLOOM_PDFIUM_ARCHIVE}" SPOKENLOOM_PDFIUM_ACTUAL_SHA256)
+    if(NOT SPOKENLOOM_PDFIUM_ACTUAL_SHA256 STREQUAL SPOKENLOOM_PDFIUM_SHA256)
+        file(REMOVE "${SPOKENLOOM_PDFIUM_ARCHIVE}")
+        message(FATAL_ERROR "The cached PDFium archive failed its SHA-256 check. Remove build/_deps/pdfium-win-x64.tgz and configure again.")
+    endif()
+
+    if(NOT EXISTS "${SPOKENLOOM_PDFIUM_DLL}")
+        file(REMOVE_RECURSE "${SPOKENLOOM_PDFIUM_DIR}")
+        file(MAKE_DIRECTORY "${SPOKENLOOM_PDFIUM_DIR}")
+        execute_process(
+            COMMAND "${CMAKE_COMMAND}" -E tar xzf "${SPOKENLOOM_PDFIUM_ARCHIVE}"
+            WORKING_DIRECTORY "${SPOKENLOOM_PDFIUM_DIR}"
+            RESULT_VARIABLE SPOKENLOOM_PDFIUM_EXTRACT_RESULT)
+        if(NOT SPOKENLOOM_PDFIUM_EXTRACT_RESULT EQUAL 0 OR
+           NOT EXISTS "${SPOKENLOOM_PDFIUM_DLL}")
+            message(FATAL_ERROR "The pinned PDFium archive did not contain bin/pdfium.dll.")
+        endif()
+    endif()
+
+    if(NOT EXISTS "${SPOKENLOOM_PDFIUM_DIR}/LICENSE")
+        message(FATAL_ERROR "The PDFium package is missing its main licence file.")
+    endif()
+
+    set(SPOKENLOOM_GENERATED_RESOURCES "${CMAKE_BINARY_DIR}/generated-resources")
+    file(MAKE_DIRECTORY "${SPOKENLOOM_GENERATED_RESOURCES}")
+    set(SPOKENLOOM_PDFIUM_NOTICES
+        "${SPOKENLOOM_GENERATED_RESOURCES}/pdfium-third-party-notices.txt")
+    file(READ "${SPOKENLOOM_PDFIUM_DIR}/LICENSE" SPOKENLOOM_PDFIUM_LICENSE)
+    file(WRITE "${SPOKENLOOM_PDFIUM_NOTICES}"
+        "Spokenloom includes PDFium release ${SPOKENLOOM_PDFIUM_RELEASE}.\n"
+        "PDFium licence and bundled third-party notices:\n\n"
+        "===== PDFium =====\n${SPOKENLOOM_PDFIUM_LICENSE}\n")
+
+    file(GLOB_RECURSE SPOKENLOOM_PDFIUM_LICENSE_FILES
+        LIST_DIRECTORIES FALSE "${SPOKENLOOM_PDFIUM_DIR}/licenses/*")
+    list(SORT SPOKENLOOM_PDFIUM_LICENSE_FILES)
+    foreach(SPOKENLOOM_PDFIUM_LICENSE_FILE IN LISTS SPOKENLOOM_PDFIUM_LICENSE_FILES)
+        file(READ "${SPOKENLOOM_PDFIUM_LICENSE_FILE}" SPOKENLOOM_THIRD_PARTY_LICENSE)
+        file(RELATIVE_PATH SPOKENLOOM_THIRD_PARTY_NAME
+            "${SPOKENLOOM_PDFIUM_DIR}" "${SPOKENLOOM_PDFIUM_LICENSE_FILE}")
+        file(APPEND "${SPOKENLOOM_PDFIUM_NOTICES}"
+            "\n\n===== ${SPOKENLOOM_THIRD_PARTY_NAME} =====\n"
+            "${SPOKENLOOM_THIRD_PARTY_LICENSE}")
+    endforeach()
+
+    file(TO_CMAKE_PATH "${SPOKENLOOM_PDFIUM_DLL}" SPOKENLOOM_PDFIUM_DLL_RC_PATH)
+    file(TO_CMAKE_PATH "${SPOKENLOOM_PDFIUM_NOTICES}" SPOKENLOOM_PDFIUM_NOTICES_RC_PATH)
+    file(TO_CMAKE_PATH
+        "${CMAKE_CURRENT_SOURCE_DIR}/src/app/resource.h"
+        SPOKENLOOM_RESOURCE_HEADER_RC_PATH)
+    set(SPOKENLOOM_PDFIUM_RC "${SPOKENLOOM_GENERATED_RESOURCES}/PdfiumResources.rc")
+    file(WRITE "${SPOKENLOOM_PDFIUM_RC}"
+        "#include <windows.h>\n"
+        "#include \"${SPOKENLOOM_RESOURCE_HEADER_RC_PATH}\"\n\n"
+        "IDR_SPOKENLOOM_PDFIUM RCDATA \"${SPOKENLOOM_PDFIUM_DLL_RC_PATH}\"\n"
+        "IDR_SPOKENLOOM_PDFIUM_LICENSES RCDATA \"${SPOKENLOOM_PDFIUM_NOTICES_RC_PATH}\"\n")
+endif()
 
 # Build libopus into Spokenloom. The resulting application has no runtime
 # dependency on a separately installed Opus DLL.
@@ -67,6 +162,11 @@ add_executable(Spokenloom WIN32
     resources/Spokenloom.rc
 )
 
+if(SPOKENLOOM_ENABLE_PDFIUM)
+    target_sources(Spokenloom PRIVATE "${SPOKENLOOM_PDFIUM_RC}")
+    target_compile_definitions(Spokenloom PRIVATE SPOKENLOOM_ENABLE_PDFIUM=1)
+endif()
+
 target_include_directories(Spokenloom PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"
 )
@@ -94,7 +194,6 @@ target_link_libraries(Spokenloom PRIVATE
     opus
     miniz
     pugixml::pugixml
-    ntquery
     shell32
     advapi32
 )
@@ -153,9 +252,13 @@ target_compile_definitions(SpokenloomDocumentReaderRuntimeProbe PRIVATE
 target_link_libraries(SpokenloomDocumentReaderRuntimeProbe PRIVATE
     miniz
     pugixml::pugixml
-    ntquery
     ole32
 )
+if(SPOKENLOOM_ENABLE_PDFIUM)
+    target_sources(SpokenloomDocumentReaderRuntimeProbe PRIVATE "${SPOKENLOOM_PDFIUM_RC}")
+    target_compile_definitions(SpokenloomDocumentReaderRuntimeProbe PRIVATE SPOKENLOOM_ENABLE_PDFIUM=1)
+endif()
+
 if(MSVC)
     target_compile_options(SpokenloomDocumentReaderRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc

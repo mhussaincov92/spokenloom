@@ -53,7 +53,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configure
-        run: cmake -S . -B build -A x64
+        run: cmake -S . -B build -A x64 -DSPOKENLOOM_ENABLE_PDFIUM=OFF
 
       - name: Build runtime probe
         run: cmake --build build --config Release --target SpokenloomMp3RuntimeProbe
@@ -70,7 +70,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configure
-        run: cmake -S . -B build -A x64
+        run: cmake -S . -B build -A x64 -DSPOKENLOOM_ENABLE_PDFIUM=OFF
 
       - name: Build Opus runtime probe
         run: cmake --build build --config Release --target SpokenloomOpusRuntimeProbe

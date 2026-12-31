@@ -1,10 +1,12 @@
 #include "DocumentReader.h"
 
 #include <windows.h>
-#include <filter.h>
-#include <filterr.h>
-#include <ntquery.h>
+#include <objbase.h>
 #include <wrl/client.h>
+
+#ifdef SPOKENLOOM_ENABLE_PDFIUM
+#include "../app/resource.h"
+#endif
 
 #include <algorithm>
 #include <array>
@@ -15,6 +17,7 @@
 #include <iterator>
 #include <fstream>
 #include <limits>
+#include <mutex>
 #include <map>
 #include <string_view>
 #include <utility>
@@ -1355,120 +1358,372 @@ bool readLegacyDoc(
     return true;
 }
 
-bool readWithWindowsIFilter(
+#ifdef SPOKENLOOM_ENABLE_PDFIUM
+
+// PDFium is stored in the executable as RCDATA. It is extracted only when a
+// PDF is imported, loaded from a unique temporary folder, and removed at exit.
+class PdfiumRuntime final {
+public:
+    using Init = void (WINAPI*)();
+    using Destroy = void (WINAPI*)();
+    using LoadMemory = void* (WINAPI*)(const void*, int, const char*);
+    using GetError = unsigned long (WINAPI*)();
+    using PageCount = int (WINAPI*)(void*);
+    using LoadPage = void* (WINAPI*)(void*, int);
+    using ClosePage = void (WINAPI*)(void*);
+    using CloseDocument = void (WINAPI*)(void*);
+    using LoadTextPage = void* (WINAPI*)(void*);
+    using CountText = int (WINAPI*)(void*);
+    using GetText = int (WINAPI*)(void*, int, int, unsigned short*);
+    using CloseTextPage = void (WINAPI*)(void*);
+
+    PdfiumRuntime() = default;
+    PdfiumRuntime(const PdfiumRuntime&) = delete;
+    PdfiumRuntime& operator=(const PdfiumRuntime&) = delete;
+
+    ~PdfiumRuntime() {
+        if (initialised_ && destroy_ != nullptr) {
+            destroy_();
+        }
+        if (module_ != nullptr) {
+            FreeLibrary(module_);
+        }
+        cleanupFiles();
+    }
+
+    bool initialise(std::string& error) {
+        std::lock_guard<std::mutex> lock(initialiseMutex_);
+        if (initialised_) return true;
+        if (!extractAndLoad(error)) return false;
+
+        if (!resolve("FPDF_InitLibrary", init_) ||
+            !resolve("FPDF_DestroyLibrary", destroy_) ||
+            !resolve("FPDF_LoadMemDocument", loadMemory_) ||
+            !resolve("FPDF_GetLastError", getError_) ||
+            !resolve("FPDF_GetPageCount", pageCount_) ||
+            !resolve("FPDF_LoadPage", loadPage_) ||
+            !resolve("FPDF_ClosePage", closePage_) ||
+            !resolve("FPDF_CloseDocument", closeDocument_) ||
+            !resolve("FPDFText_LoadPage", loadTextPage_) ||
+            !resolve("FPDFText_CountChars", countText_) ||
+            !resolve("FPDFText_GetText", getText_) ||
+            !resolve("FPDFText_ClosePage", closeTextPage_)) {
+            error = "The embedded PDFium engine is missing a required text-reading function.";
+            FreeLibrary(module_);
+            module_ = nullptr;
+            cleanupFiles();
+            return false;
+        }
+
+        init_();
+        initialised_ = true;
+        return true;
+    }
+
+    [[nodiscard]] LoadMemory loadMemory() const noexcept { return loadMemory_; }
+    [[nodiscard]] GetError getError() const noexcept { return getError_; }
+    [[nodiscard]] PageCount pageCount() const noexcept { return pageCount_; }
+    [[nodiscard]] LoadPage loadPage() const noexcept { return loadPage_; }
+    [[nodiscard]] ClosePage closePage() const noexcept { return closePage_; }
+    [[nodiscard]] CloseDocument closeDocument() const noexcept { return closeDocument_; }
+    [[nodiscard]] LoadTextPage loadTextPage() const noexcept { return loadTextPage_; }
+    [[nodiscard]] CountText countText() const noexcept { return countText_; }
+    [[nodiscard]] GetText getText() const noexcept { return getText_; }
+    [[nodiscard]] CloseTextPage closeTextPage() const noexcept { return closeTextPage_; }
+
+private:
+    template <typename Function>
+    bool resolve(const char* name, Function& function) {
+        function = reinterpret_cast<Function>(GetProcAddress(module_, name));
+        return function != nullptr;
+    }
+
+    bool extractAndLoad(std::string& error) {
+        HMODULE application = GetModuleHandleW(nullptr);
+        HRSRC resource = application == nullptr ? nullptr :
+            FindResourceW(
+                application,
+                MAKEINTRESOURCEW(IDR_SPOKENLOOM_PDFIUM),
+                RT_RCDATA);
+        if (resource == nullptr) {
+            error = "The PDF reading engine is missing from this Spokenloom executable.";
+            return false;
+        }
+
+        const DWORD resourceSize = SizeofResource(application, resource);
+        HGLOBAL loaded = LoadResource(application, resource);
+        const auto* source = loaded == nullptr ? nullptr :
+            static_cast<const unsigned char*>(LockResource(loaded));
+        if (resourceSize == 0U || source == nullptr) {
+            error = "The embedded PDF reading engine is empty or unreadable.";
+            return false;
+        }
+
+        std::vector<wchar_t> tempPath(32'768U, L'\0');
+        const DWORD tempLength = GetTempPathW(
+            static_cast<DWORD>(tempPath.size()), tempPath.data());
+        if (tempLength == 0U || tempLength >= tempPath.size()) {
+            error = "Windows could not locate a suitable temporary folder for PDF reading.";
+            return false;
+        }
+
+        GUID id{};
+        wchar_t idText[40]{};
+        if (FAILED(CoCreateGuid(&id)) || StringFromGUID2(id, idText, 40) == 0) {
+            error = "Windows could not create a private temporary name for the PDF reading engine.";
+            return false;
+        }
+
+        std::filesystem::path directory(std::wstring(tempPath.data(), tempLength));
+        directory /= L"Spokenloom-PDFium-" + std::wstring(idText);
+        if (!CreateDirectoryW(directory.c_str(), nullptr)) {
+            error = "Windows could not create a private temporary folder for PDF reading.";
+            return false;
+        }
+
+        directoryPath_ = directory.wstring();
+        dllPath_ = (directory / L"pdfium.dll").wstring();
+        HANDLE output = CreateFileW(
+            dllPath_.c_str(),
+            GENERIC_WRITE,
+            0,
+            nullptr,
+            CREATE_NEW,
+            FILE_ATTRIBUTE_TEMPORARY | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED,
+            nullptr);
+        if (output == INVALID_HANDLE_VALUE) {
+            error = "Windows could not write the embedded PDF reading engine to its temporary folder.";
+            cleanupFiles();
+            return false;
+        }
+
+        bool succeeded = true;
+        DWORD offset = 0;
+        while (offset < resourceSize) {
+            const DWORD request = (std::min)(
+                resourceSize - offset, static_cast<DWORD>(1024U * 1024U));
+            DWORD written = 0;
+            if (!WriteFile(output, source + offset, request, &written, nullptr) ||
+                written == 0U || written > request) {
+                succeeded = false;
+                break;
+            }
+            offset += written;
+        }
+        const BOOL closed = CloseHandle(output);
+        if (!succeeded || !closed || offset != resourceSize) {
+            error = "Windows could not write a complete copy of the embedded PDF reading engine.";
+            cleanupFiles();
+            return false;
+        }
+
+        module_ = LoadLibraryExW(
+            dllPath_.c_str(),
+            nullptr,
+            LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR | LOAD_LIBRARY_SEARCH_SYSTEM32);
+        if (module_ == nullptr) {
+            error =
+                "Windows could not load the embedded PDF reading engine. "
+                "A required Windows runtime may be unavailable or the temporary copy may be blocked.";
+            cleanupFiles();
+            return false;
+        }
+        return true;
+    }
+
+    void cleanupFiles() noexcept {
+        if (!dllPath_.empty()) {
+            DeleteFileW(dllPath_.c_str());
+            dllPath_.clear();
+        }
+        if (!directoryPath_.empty()) {
+            RemoveDirectoryW(directoryPath_.c_str());
+            directoryPath_.clear();
+        }
+    }
+
+    std::mutex initialiseMutex_;
+    HMODULE module_{nullptr};
+    bool initialised_{false};
+    std::wstring directoryPath_;
+    std::wstring dllPath_;
+    Init init_{nullptr};
+    Destroy destroy_{nullptr};
+    LoadMemory loadMemory_{nullptr};
+    GetError getError_{nullptr};
+    PageCount pageCount_{nullptr};
+    LoadPage loadPage_{nullptr};
+    ClosePage closePage_{nullptr};
+    CloseDocument closeDocument_{nullptr};
+    LoadTextPage loadTextPage_{nullptr};
+    CountText countText_{nullptr};
+    GetText getText_{nullptr};
+    CloseTextPage closeTextPage_{nullptr};
+};
+
+PdfiumRuntime& pdfiumRuntime() {
+    static PdfiumRuntime instance;
+    return instance;
+}
+
+class PdfiumDocumentGuard final {
+public:
+    PdfiumDocumentGuard(PdfiumRuntime& api, void* value) : api_(api), value_(value) {}
+    ~PdfiumDocumentGuard() {
+        if (value_ != nullptr) api_.closeDocument()(value_);
+    }
+    PdfiumDocumentGuard(const PdfiumDocumentGuard&) = delete;
+    PdfiumDocumentGuard& operator=(const PdfiumDocumentGuard&) = delete;
+private:
+    PdfiumRuntime& api_;
+    void* value_;
+};
+
+class PdfiumPageGuard final {
+public:
+    PdfiumPageGuard(PdfiumRuntime& api, void* value) : api_(api), value_(value) {}
+    ~PdfiumPageGuard() {
+        if (value_ != nullptr) api_.closePage()(value_);
+    }
+    PdfiumPageGuard(const PdfiumPageGuard&) = delete;
+    PdfiumPageGuard& operator=(const PdfiumPageGuard&) = delete;
+private:
+    PdfiumRuntime& api_;
+    void* value_;
+};
+
+class PdfiumTextGuard final {
+public:
+    PdfiumTextGuard(PdfiumRuntime& api, void* value) : api_(api), value_(value) {}
+    ~PdfiumTextGuard() {
+        if (value_ != nullptr) api_.closeTextPage()(value_);
+    }
+    PdfiumTextGuard(const PdfiumTextGuard&) = delete;
+    PdfiumTextGuard& operator=(const PdfiumTextGuard&) = delete;
+private:
+    PdfiumRuntime& api_;
+    void* value_;
+};
+
+bool readPdfWithPdfium(
     const std::filesystem::path& path,
     std::wstring& text,
     std::string& error) {
 
-    ComApartment apartment;
-    if (FAILED(apartment.result()) &&
-        apartment.result() != RPC_E_CHANGED_MODE) {
-        error = "Windows COM could not be initialised for document text extraction.";
+    static std::mutex pdfiumUseMutex;
+    const std::lock_guard<std::mutex> pdfiumLock(pdfiumUseMutex);
+
+    std::vector<unsigned char> bytes;
+    if (!readFileBytes(path, kMaximumPlainTextBytes, bytes, error)) return false;
+    if (bytes.empty()) {
+        error = "The PDF file is empty.";
+        return false;
+    }
+    if (bytes.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
+        error = "The PDF is too large for the bundled reader's memory import limit.";
         return false;
     }
 
-    ComPtr<IFilter> filter;
-    HRESULT result = LoadIFilter(
-        path.c_str(),
-        nullptr,
-        reinterpret_cast<void**>(filter.GetAddressOf()));
-    if (FAILED(result) || filter == nullptr) {
-        error =
-            "Windows has no registered text-extraction filter for this PDF file. "
-            "A compatible local Windows Search IFilter is currently required for PDF import. "
-            "Legacy DOC import uses the bundled local reader. "
-            "No document is uploaded or sent to a cloud service.";
+    PdfiumRuntime& api = pdfiumRuntime();
+    if (!api.initialise(error)) return false;
+    void* document = api.loadMemory()(bytes.data(), static_cast<int>(bytes.size()), nullptr);
+    if (document == nullptr) {
+        const unsigned long code = api.getError()();
+        if (code == 4UL) {
+            error = "This PDF is password-protected. Password entry is not supported yet.";
+        } else if (code == 5UL) {
+            error = "This PDF's security settings prevent Spokenloom from reading its text.";
+        } else {
+            error = "The bundled PDF reader could not open this file. It may be damaged or unsupported.";
+        }
         return false;
     }
+    PdfiumDocumentGuard documentGuard(api, document);
 
-    ULONG filterFlags = 0;
-    result = filter->Init(
-        IFILTER_INIT_APPLY_INDEX_ATTRIBUTES |
-            IFILTER_INIT_HARD_LINE_BREAKS |
-            IFILTER_INIT_CANON_HYPHENS |
-            IFILTER_INIT_CANON_PARAGRAPHS,
-        0,
-        nullptr,
-        &filterFlags);
-    if (FAILED(result)) {
-        error = result == FILTER_E_PASSWORD
-            ? "The document is password-protected and its filter could not open it."
-            : "The registered Windows text filter could not initialise this document.";
+    constexpr int maximumPages = 100'000;
+    constexpr int maximumPageCharacters = 16 * 1024 * 1024;
+    constexpr std::size_t maximumTextCharacters = 128U * 1024U * 1024U;
+    const int pages = api.pageCount()(document);
+    if (pages <= 0 || pages > maximumPages) {
+        error = "The PDF has no readable pages or exceeds Spokenloom's safe page-count limit.";
         return false;
     }
 
     text.clear();
-    std::array<wchar_t, 8192> buffer{};
-
-    for (;;) {
-        STAT_CHUNK chunk{};
-        result = filter->GetChunk(&chunk);
-        if (result == FILTER_E_END_OF_CHUNKS) {
-            break;
+    for (int pageIndex = 0; pageIndex < pages; ++pageIndex) {
+        void* page = api.loadPage()(document, pageIndex);
+        if (page == nullptr) {
+            error = "The PDF reader could not open page " + std::to_string(pageIndex + 1) + ".";
+            text.clear();
+            return false;
         }
-        if (FAILED(result)) {
-            error = result == FILTER_E_PASSWORD
-                ? "The document is password-protected."
-                : "The Windows text filter could not read a document section.";
+        PdfiumPageGuard pageGuard(api, page);
+
+        void* textPage = api.loadTextPage()(page);
+        if (textPage == nullptr) {
+            error = "The PDF reader could not read text from page " + std::to_string(pageIndex + 1) + ".";
+            text.clear();
+            return false;
+        }
+        PdfiumTextGuard textGuard(api, textPage);
+
+        const int characters = api.countText()(textPage);
+        if (characters < 0 || characters > maximumPageCharacters ||
+            static_cast<std::size_t>(characters) > maximumTextCharacters - text.size()) {
+            error = "The PDF contains too much text for Spokenloom's safe import limit.";
+            text.clear();
+            return false;
+        }
+        if (characters == 0) continue;
+
+        std::vector<unsigned short> pageText(
+            static_cast<std::size_t>(characters) + 1U, 0U);
+        const int written = api.getText()(
+            textPage, 0, characters, pageText.data());
+        if (written <= 0 ||
+            static_cast<std::size_t>(written) > pageText.size()) {
+            error = "The PDF reader stopped while extracting page " + std::to_string(pageIndex + 1) + ".";
             text.clear();
             return false;
         }
 
-        if ((chunk.flags & CHUNK_TEXT) == 0) {
-            continue;
+        std::size_t count = static_cast<std::size_t>(written);
+        if (count > 0U && pageText[count - 1U] == 0U) --count;
+        if (count > maximumTextCharacters - text.size()) {
+            error = "The PDF text exceeded Spokenloom's safe import limit.";
+            text.clear();
+            return false;
         }
-
-        for (;;) {
-            ULONG characterCount = static_cast<ULONG>(buffer.size());
-            result = filter->GetText(&characterCount, buffer.data());
-
-            if (characterCount > 0) {
-                text.append(buffer.data(), characterCount);
-            }
-
-            if (result == FILTER_E_NO_MORE_TEXT ||
-                result == FILTER_E_NO_TEXT) {
-                break;
-            }
-            if (FAILED(result)) {
-                error = "The Windows text filter stopped while extracting document text.";
-                text.clear();
-                return false;
-            }
-            if (characterCount == 0) {
-                break;
-            }
-        }
-
-        switch (chunk.breakType) {
-        case CHUNK_EOW:
-            text.push_back(L' ');
-            break;
-        case CHUNK_EOS:
-            text.push_back(L'\n');
-            break;
-        case CHUNK_EOP:
-            text += L"\n\n";
-            break;
-        case CHUNK_EOC:
-            text += L"\n\n\n";
-            break;
-        case CHUNK_NO_BREAK:
-        default:
-            break;
+        if (count != 0U) {
+            if (!text.empty()) text += L"\n\n";
+            text.append(
+                pageText.begin(),
+                pageText.begin() + static_cast<std::ptrdiff_t>(count));
         }
     }
 
     tidyDocumentText(text);
     if (text.empty()) {
         error =
-            "The document filter found no selectable text. Scanned PDFs need OCR; "
-            "OCR is not performed by this importer.";
+            "This PDF contains no selectable text. It may be scanned; "
+            "scanned-page OCR is not included yet.";
         return false;
     }
-
     return true;
 }
+
+#else
+
+bool readPdfWithPdfium(
+    const std::filesystem::path&,
+    std::wstring&,
+    std::string& error) {
+    error = "PDF reading is disabled in this build. Enable SPOKENLOOM_ENABLE_PDFIUM.";
+    return false;
+}
+
+#endif
+
 
 } // namespace
 
@@ -1532,7 +1787,7 @@ bool readDocumentText(
     }
 
     if (extension == L".pdf") {
-        return readWithWindowsIFilter(path, text, error);
+        return readPdfWithPdfium(path, text, error);
     }
 
     return false;

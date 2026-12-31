@@ -94,7 +94,7 @@ MP3 is the first encoder because it is widely supported and easy for users to te
 - Discover and select installed SAPI 5 voices.
 - Accept pasted text and import TXT, DOCX, and EPUB using bundled local parsers.
 - Import Word 97–2003 DOC using Windows Structured Storage and a bounded local reader for the main text story; no registered Windows Search IFilter is required.
-- PDF currently extracts selectable text through a registered Windows IFilter; replace this with a bundled local PDF reader in the portability milestone, and explain clearly when no suitable local filter is installed.
+- PDF selectable-text extraction uses a pinned PDFium Windows x64 package. Embed its DLL and complete third-party notices in the single executable; extract the engine into a private temporary folder only while PDF import is active. Scanned/image-only PDF OCR remains future work.
 - For PDF, extract selectable text in page order. Scanned/image-only PDFs require a future optional local OCR stage.
 - Select an output path and create an MP3 file, or use the configured default output folder to save automatically with a safe, non-overwriting filename.
 - Stream speech audio through bounded memory buffers directly into the MP3 encoder.
@@ -167,7 +167,7 @@ DSpeech-inspired ideas are product inspiration only; Spokenloom will keep its ow
 - Add sensible silence/pause handling where supported.
 - Allow users to resume or recover a project safely where practical.
 - Keep progress meaningful for long books and make status announcements screen-reader friendly.
-- Add broader document formats only when they can be handled reliably and accessibly. TXT/DOCX/EPUB use bundled local readers; legacy DOC uses a native Structured Storage reader; PDF still uses Windows IFilter, and scanned-PDF OCR remains future work.
+- Add broader document formats only when they can be handled reliably and accessibly. TXT/DOCX/EPUB use bundled local readers; legacy DOC uses a native Structured Storage reader; PDF uses the embedded PDFium text engine; scanned-PDF OCR remains future work.
 - Add sequential batch conversion for multiple books, with accessible queue progress, per-file success/failure reporting, and cancellation that preserves completed files.
 - Add a labelled default output folder in Options. When it is set, use source filenames and numbered suffixes instead of repeatedly prompting for Save As.
 

@@ -10,7 +10,7 @@ Spokenloom turns text into audiobooks using local speech engines and direct audi
 - SAPI 5 and Windows OneCore voice discovery.
 - Provider names are shown next to discovered voices. Missing SAPI voice names fall back to the SAPI token description and then a clearly identified registration name rather than an “Unnamed SAPI voice” placeholder.
 - The editable text area can be shown on the main screen or hidden; books can be loaded through File > Open book... in either mode.
-- Local document import: TXT, DOC, DOCX and EPUB are read by bundled/native local readers; selectable-text PDF still uses a registered Windows IFilter when available.
+- Local document import: TXT, legacy DOC, DOCX and EPUB use local readers; selectable-text PDF uses bundled PDFium. Scanned/image-only PDFs still need OCR, which is not included yet.
 - PDF scans that contain images rather than selectable text are reported clearly; OCR is not yet included.
 - A persistent default output folder in Options. When set, single conversions save automatically under the source document name; existing filenames receive a numbered suffix rather than being overwritten.
 - Multi-select batch conversion for TXT, DOC, DOCX, PDF and EPUB. Files are processed one at a time, with per-file failures recorded and the remaining queue continuing.
@@ -94,7 +94,7 @@ See [the accessibility checklist](docs/ACCESSIBILITY.md) for the manual NVDA reg
 
 ## Book import and batch conversion
 
-Spokenloom can import UTF-8 or UTF-16 little-endian TXT, Word 97–2003 DOC, DOCX, and EPUB locally. DOC uses Windows Structured Storage to read the Word binary streams and a bounded parser for the main text story; it does not require a registered Windows Search filter. DOCX and EPUB use bundled local libraries, and EPUB chapters are read in the order defined by the book's spine. Selectable-text PDF still uses the Windows IFilter interface and therefore requires a compatible local filter to be installed. The importer does not send document text to a cloud service.
+Spokenloom can import UTF-8 or UTF-16 little-endian TXT, Word 97–2003 DOC, DOCX, PDF, and EPUB locally. DOC uses Windows Structured Storage to read the Word binary streams and a bounded parser for the main text story. DOCX and EPUB use bundled local libraries, and EPUB chapters are read in the order defined by the book's spine. PDF text is extracted with a pinned PDFium engine; its DLL and upstream third-party notices are embedded in the executable and unpacked to a private temporary folder only when a PDF is opened. The importer does not send document text to a cloud service. Scanned/image-only PDFs need OCR, which is not included yet.
 
 The PDF importer extracts selectable text. It does not yet perform OCR on scanned/image-only PDF pages. Tables, complex page layouts, footnotes, and some embedded content may not be reconstructed exactly; check the extracted text before producing an audiobook.
 
@@ -113,3 +113,8 @@ After a conversion, Spokenloom reports elapsed time, approximate SAPI generation
 Spokenloom keeps its preferences in the current Windows user's registry rather than a separate configuration file. It remembers the output format, channel layout, sample rate, bitrate, editor-visibility choice, default output folder, and selected speech voice (when that voice remains installed). A missing or invalid stored value falls back to a safe default.
 
 The application is distributed as a single executable, but registry preferences are tied to the Windows user profile and do not travel with the executable to another computer. This is a distinction between single-file deployment and fully portable settings; the latter remains an open packaging decision.
+
+
+### PDF engine and licence notices
+
+Spokenloom pins the PDFium Windows x64 package by release URL and SHA-256 digest during CMake configuration. Its DLL and supplied third-party licence notices are embedded as executable resources. The Help menu provides the bundled notices. PDFium is loaded only when importing a PDF; the temporary DLL copy is removed when Spokenloom exits.

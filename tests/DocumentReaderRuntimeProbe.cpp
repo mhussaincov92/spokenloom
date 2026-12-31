@@ -7,6 +7,10 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iomanip>
+#include <sstream>
+
+#include "app/resource.h"
 #include <string>
 #include <string_view>
 #include <utility>
@@ -233,6 +237,78 @@ bool createZip(
     return ok && ended;
 }
 
+
+bool createPdf(
+    const std::filesystem::path& path,
+    const std::vector<std::string>& pageTexts) {
+    if (pageTexts.empty() || pageTexts.size() > 1000U) return false;
+
+    const std::size_t fontObject = 3U + pageTexts.size() * 2U;
+    std::vector<std::string> objects;
+    objects.reserve(fontObject);
+    objects.emplace_back("<< /Type /Catalog /Pages 2 0 R >>");
+
+    std::ostringstream pages;
+    pages << "<< /Type /Pages /Count " << pageTexts.size() << " /Kids [";
+    for (std::size_t i = 0; i < pageTexts.size(); ++i) pages << (3U + i * 2U) << " 0 R ";
+    pages << "] >>";
+    objects.push_back(pages.str());
+
+    for (std::size_t i = 0; i < pageTexts.size(); ++i) {
+        std::ostringstream page;
+        page << "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+             << "/Resources << /Font << /F1 " << fontObject
+             << " 0 R >> >> /Contents " << (4U + i * 2U) << " 0 R >>";
+        objects.push_back(page.str());
+
+        const std::string stream =
+            "BT /F1 18 Tf 72 720 Td (" + pageTexts[i] + ") Tj ET\n";
+        std::ostringstream content;
+        content << "<< /Length " << stream.size() << " >>\nstream\n"
+                << stream << "endstream";
+        objects.push_back(content.str());
+    }
+    objects.emplace_back("<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>");
+
+    std::ostringstream pdf;
+    pdf << "%PDF-1.7\n";
+    std::vector<std::size_t> offsets(objects.size() + 1U, 0U);
+    for (std::size_t i = 0; i < objects.size(); ++i) {
+        offsets[i + 1U] = static_cast<std::size_t>(pdf.tellp());
+        pdf << i + 1U << " 0 obj\n" << objects[i] << "\nendobj\n";
+    }
+    const std::size_t xref = static_cast<std::size_t>(pdf.tellp());
+    pdf << "xref\n0 " << objects.size() + 1U << "\n0000000000 65535 f \n";
+    for (std::size_t i = 1; i < offsets.size(); ++i) {
+        pdf << std::setw(10) << std::setfill('0') << offsets[i] << " 00000 n \n";
+    }
+    pdf << "trailer\n<< /Size " << offsets.size() << " /Root 1 0 R >>\n"
+        << "startxref\n" << xref << "\n%%EOF\n";
+    const std::string bytes = pdf.str();
+    std::ofstream output(path, std::ios::binary);
+    return output && static_cast<bool>(
+        output.write(bytes.data(), static_cast<std::streamsize>(bytes.size())));
+}
+
+bool checkPdfiumResources() {
+#ifdef SPOKENLOOM_ENABLE_PDFIUM
+    const HMODULE module = GetModuleHandleW(nullptr);
+    const HRSRC engine = FindResourceW(
+        module, MAKEINTRESOURCEW(IDR_SPOKENLOOM_PDFIUM), RT_RCDATA);
+    const HRSRC notices = FindResourceW(
+        module, MAKEINTRESOURCEW(IDR_SPOKENLOOM_PDFIUM_LICENSES), RT_RCDATA);
+    if (engine == nullptr || notices == nullptr ||
+        SizeofResource(module, engine) == 0U ||
+        SizeofResource(module, notices) == 0U) {
+        std::cerr << "FAIL: PDFium or its licence notices are missing from the EXE.\n";
+        return false;
+    }
+    std::cout << "PASS: PDFium and its licence notices are embedded in the EXE.\n";
+#endif
+    return true;
+}
+
+
 bool checkDocument(
     const std::filesystem::path& path,
     std::wstring_view requiredText,
@@ -292,6 +368,8 @@ int main() {
         directory / "Spokenloom-DocumentReader-1Table-Probe.doc";
     const auto brokenDoc = directory / "Spokenloom-DocumentReader-Broken.doc";
     const auto epub = directory / "Spokenloom-DocumentReader-Probe.epub";
+    const auto pdf = directory / "Spokenloom-DocumentReader-Probe.pdf";
+    const auto brokenPdf = directory / "Spokenloom-DocumentReader-Broken.pdf";
     const auto txt = directory / "Spokenloom-DocumentReader-Probe.txt";
     const auto broken = directory / "Spokenloom-DocumentReader-Broken.docx";
 
@@ -351,6 +429,9 @@ int main() {
         "<h1>Chapter two</h1><p>Second chapter comes second.</p>"
         "</body></html>";
 
+    const bool pdfCreated = createPdf(
+        pdf, {"PDF first page text.", "PDF second page text."});
+
     const bool epubCreated = createZip(
         epub,
         {
@@ -372,8 +453,12 @@ int main() {
         std::ofstream output(brokenDoc, std::ios::binary);
         output << "This is not a Word compound document.";
     }
+    {
+        std::ofstream output(brokenPdf, std::ios::binary);
+        output << "This is not a PDF file.";
+    }
 
-    if (!docxCreated || !epubCreated ||
+    if (!docxCreated || !epubCreated || !pdfCreated ||
         !legacyDocCreated || !legacyOneTableDocCreated) {
         std::cerr << "Could not create document importer test fixtures.\n";
         return 2;
@@ -410,6 +495,15 @@ int main() {
         L"First chapter comes first.",
         L"Second chapter comes second.",
         "EPUB spine chapter order") && ok;
+
+    ok = checkPdfiumResources() && ok;
+#ifdef SPOKENLOOM_ENABLE_PDFIUM
+    ok = checkDocumentOrder(
+        pdf,
+        L"PDF first page text.",
+        L"PDF second page text.",
+        "PDFium selectable-text extraction preserves page order") && ok;
+#endif
 
     ok = checkDocumentOrder(
         legacyDoc,
@@ -453,12 +547,27 @@ int main() {
         std::cout << "PASS: corrupt DOC file rejected cleanly.\n";
     }
 
+
+#ifdef SPOKENLOOM_ENABLE_PDFIUM
+    invalidText.clear();
+    invalidError.clear();
+    if (spokenloom::documents::readDocumentText(
+            brokenPdf, invalidText, invalidError) || invalidError.empty()) {
+        std::cerr << "FAIL: corrupt PDF file was not rejected cleanly.\n";
+        ok = false;
+    } else {
+        std::cout << "PASS: corrupt PDF file rejected cleanly.\n";
+    }
+#endif
+
     std::error_code ignored;
     std::filesystem::remove(docx, ignored);
     std::filesystem::remove(legacyDoc, ignored);
     std::filesystem::remove(legacyOneTableDoc, ignored);
     std::filesystem::remove(brokenDoc, ignored);
     std::filesystem::remove(epub, ignored);
+    std::filesystem::remove(pdf, ignored);
+    std::filesystem::remove(brokenPdf, ignored);
     std::filesystem::remove(txt, ignored);
     std::filesystem::remove(broken, ignored);
 
