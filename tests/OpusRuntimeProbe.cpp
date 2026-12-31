@@ -1,10 +1,14 @@
 #include <algorithm>
 #include <cstdint>
+#include <cmath>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
 #include <string>
+#include <span>
+#include <system_error>
 #include <vector>
 
 #include "audio/OggOpusEncoder.h"
