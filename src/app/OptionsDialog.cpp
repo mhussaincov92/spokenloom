@@ -1,6 +1,7 @@
 #include "OptionsDialog.h"
 
 #include "resource.h"
+#include "../speech/SapiRateAdjustment.h"
 
 #include <shlobj.h>
 #include <commctrl.h>
