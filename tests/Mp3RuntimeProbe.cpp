@@ -8,6 +8,7 @@
 #include <wrl/client.h>
 
 #include <cstdint>
+#include <cwchar>
 #include <filesystem>
 #include <iomanip>
 #include <iostream>
@@ -155,6 +156,12 @@ bool tryInputType(
 
 void inspectInstalledMp3Transform() {
     std::wcout << L"\n=== Direct Media Foundation MP3 transform inspection ===\n";
+
+    const HRESULT startupResult = MFStartup(MF_VERSION, MFSTARTUP_FULL);
+    printResult(L"MFStartup for transform inspection", startupResult);
+    if (FAILED(startupResult)) {
+        return;
+    }
 
     MFT_REGISTER_TYPE_INFO outputInfo{};
     outputInfo.guidMajorType = MFMediaType_Audio;
@@ -306,6 +313,7 @@ void inspectInstalledMp3Transform() {
     }
 
     CoTaskMemFree(activations);
+    MFShutdown();
 }
 
 } // namespace
