@@ -45,6 +45,33 @@ std::wstring tokenNameFallback(const std::wstring& tokenId, std::size_t index) {
     return L"Registered SAPI 5 voice " + std::to_wstring(index + 1);
 }
 
+std::wstring tokenAttribute(
+    ISpObjectToken* token,
+    const wchar_t* attributeName) {
+
+    if (token == nullptr || attributeName == nullptr) {
+        return {};
+    }
+
+    ComPtr<ISpDataKey> attributes;
+    if (FAILED(token->OpenKey(L"Attributes", attributes.GetAddressOf())) ||
+        attributes == nullptr) {
+        return {};
+    }
+
+    LPWSTR rawValue = nullptr;
+    const HRESULT result =
+        attributes->GetStringValue(attributeName, &rawValue);
+    if (SUCCEEDED(result)) {
+        return takeCoTaskString(rawValue);
+    }
+
+    if (rawValue != nullptr) {
+        CoTaskMemFree(rawValue);
+    }
+    return {};
+}
+
 std::wstring tokenDescription(ISpObjectToken* token) {
     if (token == nullptr) {
         return {};
@@ -111,11 +138,9 @@ std::vector<SpeechVoiceInfo> enumerateSapi5Voices(std::wstring& error) {
 
         LPWSTR rawId = nullptr;
         LPWSTR rawName = nullptr;
-        LPWSTR rawLanguage = nullptr;
 
         const HRESULT idResult = token->GetId(&rawId);
         const HRESULT nameResult = token->GetStringValue(L"Name", &rawName);
-        (void)token->GetStringValue(L"Language", &rawLanguage);
 
         SpeechVoiceInfo voice;
         voice.engine = SpeechEngineKind::Sapi5;
@@ -140,7 +165,9 @@ std::vector<SpeechVoiceInfo> enumerateSapi5Voices(std::wstring& error) {
             voice.displayName = tokenNameFallback(voice.id, index);
         }
 
-        voice.language = takeCoTaskString(rawLanguage);
+        voice.language = tokenAttribute(token.Get(), L"Language");
+        voice.vendor = tokenAttribute(token.Get(), L"Vendor");
+        voice.gender = tokenAttribute(token.Get(), L"Gender");
 
         if (voice.id.empty()) {
             continue;
