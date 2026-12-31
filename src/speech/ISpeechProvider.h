@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <span>
 #include <stop_token>
 #include <string>
@@ -31,6 +33,10 @@ struct SpeechProviderInfo {
 
 struct SpeechRequest {
     audio::AudioFormat outputFormat;
+
+    // Called after a source-text segment has been synthesized and delivered
+    // to the audio sink. The callback must be safe to invoke from the worker.
+    std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress;
 };
 
 class ISpeechProvider {
