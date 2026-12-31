@@ -1,3 +1,5 @@
+#include <initguid.h>
+
 #include "LiveRegionAnnouncer.h"
 
 #include <oleacc.h>
