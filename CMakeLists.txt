@@ -191,7 +191,6 @@ target_link_libraries(Spokenloom PRIVATE
     user32
     comdlg32
     ole32
-    oleacc
     sapi
     windowsapp
     mf

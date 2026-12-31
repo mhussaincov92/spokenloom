@@ -316,15 +316,15 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 const bool keyExists = loaded && !existingKey.empty();
                 wipe(existingKey);
                 if (!loaded || !keyExists) {
-                    const std::wstring message = !credentialError.empty()
+                    const std::wstring credentialMessage = !credentialError.empty()
                         ? credentialError
                         : L"A remote speech service needs an API key. "
                           L"Enter one here, or use a loopback local service without a key.";
-                    *context->error = message;
+                    *context->error = credentialMessage;
                     showValidationError(
                         dialog,
                         IDC_SPEECH_SERVICE_API_KEY,
-                        message);
+                        credentialMessage);
                     return TRUE;
                 }
             }
