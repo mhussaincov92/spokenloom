@@ -446,6 +446,10 @@ bool Sapi5SpeechProvider::generate(
         }
 
         offset = end;
+
+        if (request.progress) {
+            request.progress(offset, text.size());
+        }
     }
 
     return true;
