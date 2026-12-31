@@ -10,7 +10,9 @@
 #include <array>
 #include <cctype>
 #include <cstdint>
+#include <cwchar>
 #include <cwctype>
+#include <iterator>
 #include <fstream>
 #include <limits>
 #include <map>
@@ -803,6 +805,556 @@ bool readEpub(
     return true;
 }
 
+bool readStorageStream(
+    IStorage* storage,
+    const wchar_t* streamName,
+    std::vector<unsigned char>& bytes,
+    std::string& error) {
+
+    bytes.clear();
+    ComPtr<IStream> stream;
+    const HRESULT openResult = storage->OpenStream(
+        streamName,
+        nullptr,
+        STGM_READ | STGM_SHARE_EXCLUSIVE,
+        0,
+        stream.GetAddressOf());
+    if (FAILED(openResult) || stream == nullptr) {
+        error = "The legacy Word document is missing a required internal stream.";
+        return false;
+    }
+
+    STATSTG information{};
+    const HRESULT statResult = stream->Stat(&information, STATFLAG_NONAME);
+    if (FAILED(statResult) ||
+        information.cbSize.QuadPart > kMaximumArchiveBytes ||
+        information.cbSize.QuadPart >
+            static_cast<ULONGLONG>((std::numeric_limits<std::size_t>::max)())) {
+        error = "A legacy Word document stream is invalid or larger than the safe import limit.";
+        return false;
+    }
+
+    const std::size_t expectedSize =
+        static_cast<std::size_t>(information.cbSize.QuadPart);
+    bytes.resize(expectedSize);
+
+    std::size_t offset = 0;
+    while (offset < expectedSize) {
+        const ULONG requested = static_cast<ULONG>((std::min)(
+            expectedSize - offset,
+            static_cast<std::size_t>(64U * 1024U)));
+        ULONG received = 0;
+        const HRESULT readResult = stream->Read(
+            bytes.data() + offset,
+            requested,
+            &received);
+        if (FAILED(readResult) || received == 0 || received > requested) {
+            bytes.clear();
+            error = "Windows could not read a complete legacy Word document stream.";
+            return false;
+        }
+        offset += received;
+    }
+
+    return true;
+}
+
+bool readLittleEndian16(
+    const std::vector<unsigned char>& bytes,
+    std::size_t offset,
+    std::uint16_t& value) {
+
+    if (offset > bytes.size() || bytes.size() - offset < 2U) {
+        return false;
+    }
+    value = static_cast<std::uint16_t>(bytes[offset]) |
+        static_cast<std::uint16_t>(
+            static_cast<std::uint16_t>(bytes[offset + 1U]) << 8U);
+    return true;
+}
+
+bool readLittleEndian32(
+    const std::vector<unsigned char>& bytes,
+    std::size_t offset,
+    std::uint32_t& value) {
+
+    if (offset > bytes.size() || bytes.size() - offset < 4U) {
+        return false;
+    }
+    value =
+        static_cast<std::uint32_t>(bytes[offset]) |
+        (static_cast<std::uint32_t>(bytes[offset + 1U]) << 8U) |
+        (static_cast<std::uint32_t>(bytes[offset + 2U]) << 16U) |
+        (static_cast<std::uint32_t>(bytes[offset + 3U]) << 24U);
+    return true;
+}
+
+bool legacyFibPairCount(std::uint16_t nFib, std::uint16_t& pairCount) {
+    switch (nFib) {
+    case 0x00C1:
+        pairCount = 0x005D;
+        return true;
+    case 0x00D9:
+        pairCount = 0x006C;
+        return true;
+    case 0x0101:
+        pairCount = 0x0088;
+        return true;
+    case 0x010C:
+        pairCount = 0x00A4;
+        return true;
+    case 0x0112:
+        pairCount = 0x00B7;
+        return true;
+    default:
+        return false;
+    }
+}
+
+UINT legacyAnsiCodePage(std::uint16_t languageId) {
+    wchar_t codePageText[16]{};
+    const LCID locale = MAKELCID(languageId, SORT_DEFAULT);
+    const int length = GetLocaleInfoW(
+        locale,
+        LOCALE_IDEFAULTANSICODEPAGE,
+        codePageText,
+        static_cast<int>(std::size(codePageText)));
+    if (length > 1) {
+        wchar_t* end = nullptr;
+        const unsigned long parsed = std::wcstoul(codePageText, &end, 10);
+        if (end != codePageText && parsed > 0 &&
+            parsed <= static_cast<unsigned long>((std::numeric_limits<UINT>::max)())) {
+            return static_cast<UINT>(parsed);
+        }
+    }
+    return GetACP();
+}
+
+wchar_t legacySpecialAnsiCharacter(unsigned char value) {
+    switch (value) {
+    case 0x82: return L'\u201A';
+    case 0x83: return L'\u0192';
+    case 0x84: return L'\u201E';
+    case 0x85: return L'\u2026';
+    case 0x86: return L'\u2020';
+    case 0x87: return L'\u2021';
+    case 0x88: return L'\u02C6';
+    case 0x89: return L'\u2030';
+    case 0x8A: return L'\u0160';
+    case 0x8B: return L'\u2039';
+    case 0x8C: return L'\u0152';
+    case 0x91: return L'\u2018';
+    case 0x92: return L'\u2019';
+    case 0x93: return L'\u201C';
+    case 0x94: return L'\u201D';
+    case 0x95: return L'\u2022';
+    case 0x96: return L'\u2013';
+    case 0x97: return L'\u2014';
+    case 0x98: return L'\u02DC';
+    case 0x99: return L'\u2122';
+    case 0x9A: return L'\u0161';
+    case 0x9B: return L'\u203A';
+    case 0x9C: return L'\u0153';
+    case 0x9F: return L'\u0178';
+    default: return L'\0';
+    }
+}
+
+void appendLegacyWordCharacter(wchar_t character, std::wstring& output) {
+    if (character == L'\r' || character == L'\n' ||
+        character == L'\v' || character == L'\f') {
+        output.push_back(L'\n');
+    } else if (character == L'\t' || character == L'\a') {
+        // Word uses 0x0007 for an end-of-cell marker in table text.
+        output.push_back(L'\t');
+    } else if (character >= 0x20) {
+        output.push_back(character);
+    }
+    // Other low control characters are Word layout/field markers, not prose.
+}
+
+bool appendLegacyCompressedText(
+    const unsigned char* source,
+    std::size_t characterCount,
+    UINT codePage,
+    std::wstring& output) {
+
+    if (source == nullptr && characterCount != 0) {
+        return false;
+    }
+
+    for (std::size_t index = 0; index < characterCount; ++index) {
+        const unsigned char value = source[index];
+        const wchar_t special = legacySpecialAnsiCharacter(value);
+        if (special != L'\0') {
+            appendLegacyWordCharacter(special, output);
+            continue;
+        }
+
+        wchar_t converted[2]{};
+        const char byte = static_cast<char>(value);
+        const int convertedCount = MultiByteToWideChar(
+            codePage,
+            0,
+            &byte,
+            1,
+            converted,
+            static_cast<int>(std::size(converted)));
+        if (convertedCount <= 0) {
+            appendLegacyWordCharacter(L'\uFFFD', output);
+            continue;
+        }
+        for (int item = 0; item < convertedCount; ++item) {
+            appendLegacyWordCharacter(converted[item], output);
+        }
+    }
+    return true;
+}
+
+bool readLegacyDoc(
+    const std::filesystem::path& path,
+    std::wstring& text,
+    std::string& error) {
+
+    ComApartment apartment;
+    if (FAILED(apartment.result()) &&
+        apartment.result() != RPC_E_CHANGED_MODE) {
+        error = "Windows COM could not be initialised for legacy Word document import.";
+        return false;
+    }
+
+    ComPtr<IStorage> storage;
+    const HRESULT storageResult = StgOpenStorage(
+        path.c_str(),
+        nullptr,
+        STGM_READ | STGM_SHARE_DENY_WRITE,
+        nullptr,
+        0,
+        storage.GetAddressOf());
+    if (FAILED(storageResult) || storage == nullptr) {
+        error =
+            "This DOC file is not a readable Word OLE compound document. "
+            "No Windows Search IFilter or cloud service is used for DOC import.";
+        return false;
+    }
+
+    std::vector<unsigned char> wordDocument;
+    if (!readStorageStream(
+            storage.Get(),
+            L"WordDocument",
+            wordDocument,
+            error)) {
+        return false;
+    }
+
+    std::uint16_t signature = 0;
+    std::uint16_t nFib = 0;
+    std::uint16_t languageId = 0;
+    std::uint16_t flags = 0;
+    if (!readLittleEndian16(wordDocument, 0, signature) ||
+        !readLittleEndian16(wordDocument, 2, nFib) ||
+        !readLittleEndian16(wordDocument, 6, languageId) ||
+        !readLittleEndian16(wordDocument, 10, flags) ||
+        signature != 0xA5EC) {
+        error = "The DOC file does not contain a valid Word File Information Block.";
+        return false;
+    }
+
+    if ((flags & 0x0100U) != 0U) {
+        error = "This DOC document is password-protected or encrypted. Password-based decryption is not supported.";
+        return false;
+    }
+
+    std::uint16_t expectedPairCount = 0;
+    if (!legacyFibPairCount(nFib, expectedPairCount)) {
+        error = "This DOC file uses an unsupported Word binary format version.";
+        return false;
+    }
+
+    std::size_t cursor = 32U;
+    std::uint16_t wordCount = 0;
+    if (!readLittleEndian16(wordDocument, cursor, wordCount) ||
+        wordCount != 14U) {
+        error = "The DOC File Information Block has an invalid FibRgW section.";
+        return false;
+    }
+    cursor += 2U;
+    if (cursor > wordDocument.size() ||
+        wordCount > (wordDocument.size() - cursor) / 2U) {
+        error = "The DOC File Information Block is truncated.";
+        return false;
+    }
+    cursor += static_cast<std::size_t>(wordCount) * 2U;
+
+    std::uint16_t longCount = 0;
+    if (!readLittleEndian16(wordDocument, cursor, longCount) ||
+        longCount != 22U) {
+        error = "The DOC File Information Block has an invalid FibRgLw section.";
+        return false;
+    }
+    cursor += 2U;
+    const std::size_t fibRgLwOffset = cursor;
+    if (cursor > wordDocument.size() ||
+        longCount > (wordDocument.size() - cursor) / 4U) {
+        error = "The DOC File Information Block is truncated.";
+        return false;
+    }
+
+    std::uint32_t cbMac = 0;
+    std::uint32_t ccpText = 0;
+    if (!readLittleEndian32(wordDocument, fibRgLwOffset, cbMac) ||
+        !readLittleEndian32(wordDocument, fibRgLwOffset + 12U, ccpText) ||
+        cbMac < 32U ||
+        cbMac > wordDocument.size() ||
+        ccpText == 0U ||
+        ccpText > 128U * 1024U * 1024U) {
+        error = "The DOC File Information Block contains invalid main-document size values.";
+        return false;
+    }
+    cursor += static_cast<std::size_t>(longCount) * 4U;
+
+    std::uint16_t pairCount = 0;
+    if (!readLittleEndian16(wordDocument, cursor, pairCount) ||
+        pairCount != expectedPairCount) {
+        error = "The DOC File Information Block has an unsupported fc/lcb layout.";
+        return false;
+    }
+    cursor += 2U;
+    constexpr std::size_t kFcClxPairIndex = 33U;
+    if (cursor > wordDocument.size() ||
+        static_cast<std::size_t>(pairCount) >
+            (wordDocument.size() - cursor) / 8U ||
+        pairCount <= kFcClxPairIndex ||
+        static_cast<std::uint64_t>(cursor) +
+            static_cast<std::uint64_t>(pairCount) * 8U > cbMac) {
+        error = "The DOC File Information Block is truncated before its text index.";
+        return false;
+    }
+
+    std::uint32_t fcClx = 0;
+    std::uint32_t lcbClx = 0;
+    const std::size_t fcClxPairOffset =
+        cursor + kFcClxPairIndex * 8U;
+    if (!readLittleEndian32(wordDocument, fcClxPairOffset, fcClx) ||
+        !readLittleEndian32(wordDocument, fcClxPairOffset + 4U, lcbClx) ||
+        lcbClx == 0U ||
+        lcbClx > 16U * 1024U * 1024U) {
+        error = "The DOC File Information Block contains an invalid text index.";
+        return false;
+    }
+
+    const wchar_t* tableStreamName =
+        (flags & 0x0200U) != 0U ? L"1Table" : L"0Table";
+    std::vector<unsigned char> tableStream;
+    if (!readStorageStream(
+            storage.Get(),
+            tableStreamName,
+            tableStream,
+            error)) {
+        return false;
+    }
+
+    const std::uint64_t clxEnd =
+        static_cast<std::uint64_t>(fcClx) + lcbClx;
+    if (clxEnd > tableStream.size()) {
+        error = "The DOC text index points outside its table stream.";
+        return false;
+    }
+
+    std::size_t clxCursor = fcClx;
+    const std::size_t clxLimit = static_cast<std::size_t>(clxEnd);
+    std::size_t pieceTableOffset = 0;
+    std::size_t pieceTableSize = 0;
+    bool foundPieceTable = false;
+
+    while (clxCursor < clxLimit) {
+        const unsigned char recordType = tableStream[clxCursor++];
+        if (recordType == 0x01U) {
+            if (clxCursor > clxLimit || clxLimit - clxCursor < 2U) {
+                error = "The DOC text index contains a truncated formatting record.";
+                return false;
+            }
+            std::uint16_t grpprlSize = 0;
+            if (!readLittleEndian16(tableStream, clxCursor, grpprlSize)) {
+                error = "The DOC text index contains a truncated formatting record.";
+                return false;
+            }
+            clxCursor += 2U;
+            if (grpprlSize > clxLimit - clxCursor) {
+                error = "The DOC text index contains an oversized formatting record.";
+                return false;
+            }
+            clxCursor += grpprlSize;
+            continue;
+        }
+
+        if (recordType != 0x02U) {
+            error = "The DOC text index contains an unknown record type.";
+            return false;
+        }
+        if (clxCursor > clxLimit || clxLimit - clxCursor < 4U) {
+            error = "The DOC text index contains a truncated piece-table header.";
+            return false;
+        }
+
+        std::uint32_t declaredPieceTableSize = 0;
+        if (!readLittleEndian32(tableStream, clxCursor, declaredPieceTableSize)) {
+            error = "The DOC text index contains a truncated piece-table header.";
+            return false;
+        }
+        clxCursor += 4U;
+        if (declaredPieceTableSize == 0U ||
+            declaredPieceTableSize > clxLimit - clxCursor ||
+            clxCursor + declaredPieceTableSize != clxLimit) {
+            error = "The DOC piece table has an invalid size or trailing data.";
+            return false;
+        }
+
+        pieceTableOffset = clxCursor;
+        pieceTableSize = declaredPieceTableSize;
+        foundPieceTable = true;
+        break;
+    }
+
+    if (!foundPieceTable ||
+        pieceTableSize < 16U ||
+        (pieceTableSize - 4U) % 12U != 0U) {
+        error = "The DOC document has no valid Word text piece table.";
+        return false;
+    }
+
+    const std::size_t pieceCount = (pieceTableSize - 4U) / 12U;
+    if (pieceCount == 0U || pieceCount > 1'000'000U) {
+        error = "The DOC document has an invalid or excessive number of text pieces.";
+        return false;
+    }
+
+    const std::size_t cpArrayOffset = pieceTableOffset;
+    const std::size_t pcdArrayOffset =
+        pieceTableOffset + (pieceCount + 1U) * 4U;
+
+    std::uint32_t firstCp = 0;
+    if (!readLittleEndian32(tableStream, cpArrayOffset, firstCp) ||
+        firstCp != 0U) {
+        error = "The DOC text piece table does not begin at the start of the main document.";
+        return false;
+    }
+
+    std::uint32_t previousCp = 0;
+    for (std::size_t cpIndex = 1U; cpIndex <= pieceCount; ++cpIndex) {
+        std::uint32_t currentCp = 0;
+        if (!readLittleEndian32(
+                tableStream,
+                cpArrayOffset + cpIndex * 4U,
+                currentCp) ||
+            currentCp <= previousCp) {
+            error = "The DOC text piece table contains duplicate or out-of-order positions.";
+            return false;
+        }
+        previousCp = currentCp;
+    }
+
+    if (previousCp < ccpText) {
+        error = "The DOC text piece table does not cover the complete main document.";
+        return false;
+    }
+
+    const UINT codePage = legacyAnsiCodePage(languageId);
+    text.clear();
+    text.reserve(static_cast<std::size_t>(ccpText));
+
+    for (std::size_t pieceIndex = 0;
+         pieceIndex < pieceCount;
+         ++pieceIndex) {
+
+        std::uint32_t pieceStartCp = 0;
+        std::uint32_t pieceEndCp = 0;
+        if (!readLittleEndian32(
+                tableStream,
+                cpArrayOffset + pieceIndex * 4U,
+                pieceStartCp) ||
+            !readLittleEndian32(
+                tableStream,
+                cpArrayOffset + (pieceIndex + 1U) * 4U,
+                pieceEndCp)) {
+            error = "The DOC text piece table is truncated.";
+            text.clear();
+            return false;
+        }
+
+        if (pieceStartCp >= ccpText) {
+            break;
+        }
+
+        const std::uint32_t effectiveEndCp =
+            (std::min)(pieceEndCp, ccpText);
+        if (effectiveEndCp <= pieceStartCp) {
+            error = "The DOC text piece table contains an empty main-document range.";
+            text.clear();
+            return false;
+        }
+
+        const std::size_t characterCount =
+            static_cast<std::size_t>(effectiveEndCp - pieceStartCp);
+        const std::size_t pcdOffset = pcdArrayOffset + pieceIndex * 8U;
+        std::uint32_t packedFc = 0;
+        if (!readLittleEndian32(tableStream, pcdOffset + 2U, packedFc)) {
+            error = "The DOC text piece table contains a truncated piece descriptor.";
+            text.clear();
+            return false;
+        }
+
+        const bool compressed = (packedFc & 0x40000000U) != 0U;
+        const std::uint32_t fileCharacterOffset =
+            packedFc & 0x3FFFFFFFU;
+        const std::uint64_t streamOffset = compressed
+            ? static_cast<std::uint64_t>(fileCharacterOffset) / 2U
+            : static_cast<std::uint64_t>(fileCharacterOffset);
+        const std::uint64_t byteCount = compressed
+            ? static_cast<std::uint64_t>(characterCount)
+            : static_cast<std::uint64_t>(characterCount) * 2U;
+
+        if (streamOffset > cbMac ||
+            byteCount > static_cast<std::uint64_t>(cbMac) - streamOffset) {
+            error = "A DOC text piece points outside the meaningful WordDocument data.";
+            text.clear();
+            return false;
+        }
+
+        const auto* pieceBytes =
+            wordDocument.data() + static_cast<std::size_t>(streamOffset);
+        if (compressed) {
+            if (!appendLegacyCompressedText(
+                    pieceBytes,
+                    characterCount,
+                    codePage,
+                    text)) {
+                error = "A compressed DOC text piece could not be decoded.";
+                text.clear();
+                return false;
+            }
+        } else {
+            for (std::size_t characterIndex = 0;
+                 characterIndex < characterCount;
+                 ++characterIndex) {
+                const std::size_t byteOffset = characterIndex * 2U;
+                const wchar_t character = static_cast<wchar_t>(
+                    static_cast<std::uint16_t>(pieceBytes[byteOffset]) |
+                    static_cast<std::uint16_t>(
+                        static_cast<std::uint16_t>(pieceBytes[byteOffset + 1U]) << 8U));
+                appendLegacyWordCharacter(character, text);
+            }
+        }
+    }
+
+    tidyDocumentText(text);
+    if (text.empty()) {
+        error = "The DOC document's main text area contains no readable prose.";
+        return false;
+    }
+    return true;
+}
+
 bool readWithWindowsIFilter(
     const std::filesystem::path& path,
     std::wstring& text,
@@ -822,8 +1374,9 @@ bool readWithWindowsIFilter(
         reinterpret_cast<void**>(filter.GetAddressOf()));
     if (FAILED(result) || filter == nullptr) {
         error =
-            "Windows has no registered text-extraction filter for this file type. "
-            "A compatible local Windows Search IFilter is required for legacy DOC or PDF. "
+            "Windows has no registered text-extraction filter for this PDF file. "
+            "A compatible local Windows Search IFilter is currently required for PDF import. "
+            "Legacy DOC import uses the bundled local reader. "
             "No document is uploaded or sent to a cloud service.";
         return false;
     }
@@ -974,7 +1527,11 @@ bool readDocumentText(
         return readEpub(path, text, error);
     }
 
-    if (extension == L".doc" || extension == L".pdf") {
+    if (extension == L".doc") {
+        return readLegacyDoc(path, text, error);
+    }
+
+    if (extension == L".pdf") {
         return readWithWindowsIFilter(path, text, error);
     }
 

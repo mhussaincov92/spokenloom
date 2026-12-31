@@ -1,3 +1,9 @@
+#include <windows.h>
+#include <objbase.h>
+#include <wrl/client.h>
+
+#include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -11,6 +17,182 @@
 #include "documents/DocumentReader.h"
 
 namespace {
+
+using Microsoft::WRL::ComPtr;
+
+void putLittleEndian16(
+    std::vector<unsigned char>& bytes,
+    std::size_t offset,
+    std::uint16_t value) {
+    bytes[offset] = static_cast<unsigned char>(value & 0xFFU);
+    bytes[offset + 1U] = static_cast<unsigned char>((value >> 8U) & 0xFFU);
+}
+
+void putLittleEndian32(
+    std::vector<unsigned char>& bytes,
+    std::size_t offset,
+    std::uint32_t value) {
+    bytes[offset] = static_cast<unsigned char>(value & 0xFFU);
+    bytes[offset + 1U] = static_cast<unsigned char>((value >> 8U) & 0xFFU);
+    bytes[offset + 2U] = static_cast<unsigned char>((value >> 16U) & 0xFFU);
+    bytes[offset + 3U] = static_cast<unsigned char>((value >> 24U) & 0xFFU);
+}
+
+bool writeCompoundStream(
+    IStorage* storage,
+    const wchar_t* name,
+    const std::vector<unsigned char>& bytes) {
+
+    ComPtr<IStream> stream;
+    const HRESULT createResult = storage->CreateStream(
+        name,
+        STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+        0,
+        0,
+        stream.GetAddressOf());
+    if (FAILED(createResult) || stream == nullptr) {
+        return false;
+    }
+
+    std::size_t offset = 0;
+    while (offset < bytes.size()) {
+        const ULONG count = static_cast<ULONG>((std::min)(
+            bytes.size() - offset,
+            static_cast<std::size_t>(64U * 1024U)));
+        ULONG written = 0;
+        const HRESULT writeResult = stream->Write(
+            bytes.data() + offset,
+            count,
+            &written);
+        if (FAILED(writeResult) || written == 0 || written > count) {
+            return false;
+        }
+        offset += written;
+    }
+    return SUCCEEDED(stream->Commit(STGC_DEFAULT));
+}
+
+bool createLegacyDoc(
+    const std::filesystem::path& path,
+    const std::string& ansiText,
+    const std::wstring& unicodeText) {
+
+    constexpr std::size_t kCompressedTextOffset = 1024U;
+    constexpr std::size_t kUnicodeTextOffset = 1536U;
+    constexpr std::size_t kWordStreamSize = 2048U;
+
+    const std::size_t firstPieceCharacters = ansiText.size();
+    const std::size_t secondPieceCharacters = unicodeText.size();
+    const std::size_t totalCharacters =
+        firstPieceCharacters + secondPieceCharacters;
+
+    if (totalCharacters == 0U ||
+        kCompressedTextOffset + firstPieceCharacters > kWordStreamSize ||
+        kUnicodeTextOffset + secondPieceCharacters * 2U > kWordStreamSize) {
+        return false;
+    }
+
+    std::vector<unsigned char> wordDocument(kWordStreamSize, 0U);
+    putLittleEndian16(wordDocument, 0U, 0xA5ECU);
+    putLittleEndian16(wordDocument, 2U, 0x00C1U);
+    putLittleEndian16(wordDocument, 6U, 0x0409U);
+    putLittleEndian16(wordDocument, 10U, 0U);
+
+    putLittleEndian16(wordDocument, 32U, 14U);
+    putLittleEndian16(wordDocument, 62U, 22U);
+    putLittleEndian32(
+        wordDocument, 64U,
+        static_cast<std::uint32_t>(kWordStreamSize));
+    putLittleEndian32(
+        wordDocument, 76U,
+        static_cast<std::uint32_t>(totalCharacters));
+
+    putLittleEndian16(wordDocument, 152U, 0x005DU);
+    constexpr std::size_t kFcClxPairOffset = 154U + 33U * 8U;
+
+    const std::size_t pieceTableSize = 4U + 3U * 4U + 2U * 8U;
+    const std::size_t clxSize = 1U + 4U + pieceTableSize;
+    putLittleEndian32(wordDocument, kFcClxPairOffset, 0U);
+    putLittleEndian32(
+        wordDocument,
+        kFcClxPairOffset + 4U,
+        static_cast<std::uint32_t>(clxSize));
+
+    std::copy(
+        ansiText.begin(),
+        ansiText.end(),
+        wordDocument.begin() + kCompressedTextOffset);
+
+    for (std::size_t index = 0; index < unicodeText.size(); ++index) {
+        putLittleEndian16(
+            wordDocument,
+            kUnicodeTextOffset + index * 2U,
+            static_cast<std::uint16_t>(unicodeText[index]));
+    }
+
+    std::vector<unsigned char> tableStream(clxSize, 0U);
+    tableStream[0] = 0x02U;
+    putLittleEndian32(
+        tableStream,
+        1U,
+        static_cast<std::uint32_t>(pieceTableSize));
+
+    const std::size_t cpOffset = 5U;
+    putLittleEndian32(tableStream, cpOffset, 0U);
+    putLittleEndian32(
+        tableStream,
+        cpOffset + 4U,
+        static_cast<std::uint32_t>(firstPieceCharacters));
+    putLittleEndian32(
+        tableStream,
+        cpOffset + 8U,
+        static_cast<std::uint32_t>(totalCharacters));
+
+    const std::size_t pcdOffset = cpOffset + 3U * 4U;
+    putLittleEndian16(tableStream, pcdOffset, 0U);
+    putLittleEndian32(
+        tableStream,
+        pcdOffset + 2U,
+        0x40000000U |
+            static_cast<std::uint32_t>(kCompressedTextOffset * 2U));
+    putLittleEndian16(tableStream, pcdOffset + 6U, 0U);
+
+    const std::size_t secondPcdOffset = pcdOffset + 8U;
+    putLittleEndian16(tableStream, secondPcdOffset, 0U);
+    putLittleEndian32(
+        tableStream,
+        secondPcdOffset + 2U,
+        static_cast<std::uint32_t>(kUnicodeTextOffset));
+    putLittleEndian16(tableStream, secondPcdOffset + 6U, 0U);
+
+    const HRESULT comResult = CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+    const bool ownsComApartment = SUCCEEDED(comResult);
+    if (FAILED(comResult) && comResult != RPC_E_CHANGED_MODE) {
+        return false;
+    }
+
+    ComPtr<IStorage> storage;
+    const HRESULT storageResult = StgCreateDocfile(
+        path.c_str(),
+        STGM_CREATE | STGM_READWRITE | STGM_SHARE_EXCLUSIVE,
+        0,
+        storage.GetAddressOf());
+    bool created = SUCCEEDED(storageResult) && storage != nullptr;
+
+    if (created) {
+        created = writeCompoundStream(
+                      storage.Get(), L"WordDocument", wordDocument) &&
+            writeCompoundStream(storage.Get(), L"0Table", tableStream) &&
+            SUCCEEDED(storage->Commit(STGC_DEFAULT));
+    }
+
+    storage.Reset();
+    if (ownsComApartment) {
+        CoUninitialize();
+    }
+    return created;
+}
+
 
 bool createZip(
     const std::filesystem::path& path,
@@ -97,6 +279,8 @@ bool checkDocumentOrder(
 int main() {
     const auto directory = std::filesystem::temp_directory_path();
     const auto docx = directory / "Spokenloom-DocumentReader-Probe.docx";
+    const auto legacyDoc = directory / "Spokenloom-DocumentReader-Probe.doc";
+    const auto brokenDoc = directory / "Spokenloom-DocumentReader-Broken.doc";
     const auto epub = directory / "Spokenloom-DocumentReader-Probe.epub";
     const auto txt = directory / "Spokenloom-DocumentReader-Probe.txt";
     const auto broken = directory / "Spokenloom-DocumentReader-Broken.docx";
@@ -112,6 +296,15 @@ int main() {
     const bool docxCreated = createZip(
         docx,
         {{"word/document.xml", documentXml}});
+
+    std::string legacyAnsiText = "Legacy ANSI ";
+    legacyAnsiText.push_back(static_cast<char>(0x97));
+    legacyAnsiText += " Word.\r";
+    const std::wstring legacyUnicodeText = L"Unicode \u03A9.\r";
+    const bool legacyDocCreated = createLegacyDoc(
+        legacyDoc,
+        legacyAnsiText,
+        legacyUnicodeText);
 
     const std::string containerXml =
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>"
@@ -159,8 +352,12 @@ int main() {
         std::ofstream output(broken, std::ios::binary);
         output << "This is not a ZIP archive.";
     }
+    {
+        std::ofstream output(brokenDoc, std::ios::binary);
+        output << "This is not a Word compound document.";
+    }
 
-    if (!docxCreated || !epubCreated) {
+    if (!docxCreated || !epubCreated || !legacyDocCreated) {
         std::cerr << "Could not create document importer test fixtures.\n";
         return 2;
     }
@@ -196,6 +393,12 @@ int main() {
         L"First chapter comes first.",
         L"Second chapter comes second.",
         "EPUB spine chapter order") && ok;
+
+    ok = checkDocumentOrder(
+        legacyDoc,
+        L"Legacy ANSI \u2014 Word.",
+        L"Unicode \u03A9.",
+        "DOC main-story extraction across compressed ANSI and UTF-16 pieces") && ok;
     ok = checkDocument(
         txt,
         L"Plain text importer works.",
@@ -214,8 +417,24 @@ int main() {
         std::cout << "PASS: corrupt DOCX package rejected cleanly.\n";
     }
 
+
+    invalidText.clear();
+    invalidError.clear();
+    if (spokenloom::documents::readDocumentText(
+            brokenDoc,
+            invalidText,
+            invalidError) ||
+        invalidError.empty()) {
+        std::cerr << "FAIL: corrupt DOC file was not rejected cleanly.\n";
+        ok = false;
+    } else {
+        std::cout << "PASS: corrupt DOC file rejected cleanly.\n";
+    }
+
     std::error_code ignored;
     std::filesystem::remove(docx, ignored);
+    std::filesystem::remove(legacyDoc, ignored);
+    std::filesystem::remove(brokenDoc, ignored);
     std::filesystem::remove(epub, ignored);
     std::filesystem::remove(txt, ignored);
     std::filesystem::remove(broken, ignored);

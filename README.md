@@ -10,7 +10,7 @@ Spokenloom turns text into audiobooks using local speech engines and direct audi
 - SAPI 5 and Windows OneCore voice discovery.
 - Provider names are shown next to discovered voices. Missing SAPI voice names fall back to the SAPI token description and then a clearly identified registration name rather than an “Unnamed SAPI voice” placeholder.
 - The editable text area can be shown on the main screen or hidden; books can be loaded through File > Open book... in either mode.
-- Local document import: TXT, DOCX and EPUB are read by bundled native parsers; legacy DOC and selectable-text PDF use a registered Windows IFilter when available.
+- Local document import: TXT, DOC, DOCX and EPUB are read by bundled/native local readers; selectable-text PDF still uses a registered Windows IFilter when available.
 - PDF scans that contain images rather than selectable text are reported clearly; OCR is not yet included.
 - A persistent default output folder in Options. When set, single conversions save automatically under the source document name; existing filenames receive a numbered suffix rather than being overwritten.
 - Multi-select batch conversion for TXT, DOC, DOCX, PDF and EPUB. Files are processed one at a time, with per-file failures recorded and the remaining queue continuing.
@@ -94,7 +94,7 @@ See [the accessibility checklist](docs/ACCESSIBILITY.md) for the manual NVDA reg
 
 ## Book import and batch conversion
 
-Spokenloom can import UTF-8 or UTF-16 little-endian TXT, DOCX, and EPUB directly using bundled local libraries. EPUB chapters are read in the order defined by the book's spine. Legacy DOC and PDF use the Windows IFilter interface and therefore require a compatible local text filter to be installed. The importer does not send document text to a cloud service.
+Spokenloom can import UTF-8 or UTF-16 little-endian TXT, Word 97–2003 DOC, DOCX, and EPUB locally. DOC uses Windows Structured Storage to read the Word binary streams and a bounded parser for the main text story; it does not require a registered Windows Search filter. DOCX and EPUB use bundled local libraries, and EPUB chapters are read in the order defined by the book's spine. Selectable-text PDF still uses the Windows IFilter interface and therefore requires a compatible local filter to be installed. The importer does not send document text to a cloud service.
 
 The PDF importer extracts selectable text. It does not yet perform OCR on scanned/image-only PDF pages. Tables, complex page layouts, footnotes, and some embedded content may not be reconstructed exactly; check the extracted text before producing an audiobook.
 
