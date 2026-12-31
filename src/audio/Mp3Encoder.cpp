@@ -5,6 +5,7 @@
 #include <mfobjects.h>
 #include <mferror.h>
 #include <mmreg.h>
+#include <mftransform.h>
 
 #include <algorithm>
 #include <cstdio>
@@ -111,46 +112,78 @@ bool isSupportedCombination(
     return false;
 }
 
-HRESULT initializeMp3OutputType(
-    IMFMediaType* mediaType,
+HRESULT findMp3OutputType(
     const AudioFormat& format,
-    std::uint32_t bitrateBps) {
+    std::uint32_t bitrateBps,
+    IMFMediaType** selectedType) {
 
-    if (mediaType == nullptr || format.sampleRateHz == 0 ||
-        bitrateBps == 0) {
-        return E_INVALIDARG;
+    if (selectedType == nullptr) {
+        return E_POINTER;
+    }
+    *selectedType = nullptr;
+
+    // Ask the installed Windows MP3 encoder for its real output media types.
+    // Do not reconstruct MPEGLAYER3WAVEFORMAT ourselves: the encoder rejected
+    // a reconstructed type even though its visible rate/channel/bitrate values
+    // matched. Windows' own enumerated type was accepted unchanged.
+    const DWORD enumFlags =
+        (MFT_ENUM_FLAG_ALL & ~MFT_ENUM_FLAG_FIELDOFUSE) |
+        MFT_ENUM_FLAG_SORTANDFILTER;
+
+    Microsoft::WRL::ComPtr<IMFCollection> availableTypes;
+    HRESULT result = MFTranscodeGetAudioOutputAvailableTypes(
+        MFAudioFormat_MP3,
+        enumFlags,
+        nullptr,
+        availableTypes.GetAddressOf());
+
+    if (FAILED(result)) {
+        return result;
     }
 
-    MPEGLAYER3WAVEFORMAT waveFormat{};
-    waveFormat.wfx.wFormatTag = WAVE_FORMAT_MPEGLAYER3;
-    waveFormat.wfx.nChannels = static_cast<WORD>(format.channelCount());
-    waveFormat.wfx.nSamplesPerSec = format.sampleRateHz;
-    waveFormat.wfx.nAvgBytesPerSec = bitrateBps / 8;
-    waveFormat.wfx.nBlockAlign = 1;
-    waveFormat.wfx.wBitsPerSample = 0;
-    waveFormat.wfx.cbSize = MPEGLAYER3_WFX_EXTRA_BYTES;
-
-    waveFormat.wID = MPEGLAYER3_ID_MPEG;
-    waveFormat.fdwFlags = MPEGLAYER3_FLAG_PADDING_ISO;
-
-    const std::uint64_t frameSize =
-        144ULL * static_cast<std::uint64_t>(bitrateBps) /
-        static_cast<std::uint64_t>(format.sampleRateHz);
-    if (frameSize == 0 ||
-        frameSize > static_cast<std::uint64_t>((std::numeric_limits<WORD>::max)())) {
-        return E_INVALIDARG;
+    DWORD count = 0;
+    result = availableTypes->GetElementCount(&count);
+    if (FAILED(result)) {
+        return result;
     }
 
-    waveFormat.nBlockSize = static_cast<WORD>(frameSize);
-    waveFormat.nFramesPerBlock = 1;
-    waveFormat.nCodecDelay = 0;
+    const UINT32 requestedChannels = format.channelCount();
+    const UINT32 requestedAverageBytesPerSecond = bitrateBps / 8;
 
-    // This helper also transfers the 12 MP3-specific bytes after WAVEFORMATEX
-    // into MF_MT_USER_DATA. The MP3 encoder requires that codec-specific data.
-    return MFInitMediaTypeFromWaveFormatEx(
-        mediaType,
-        &waveFormat.wfx,
-        static_cast<UINT32>(sizeof(waveFormat)));
+    for (DWORD index = 0; index < count; ++index) {
+        Microsoft::WRL::ComPtr<IUnknown> element;
+        result = availableTypes->GetElement(index, element.GetAddressOf());
+        if (FAILED(result)) {
+            continue;
+        }
+
+        Microsoft::WRL::ComPtr<IMFMediaType> candidate;
+        result = element.As(&candidate);
+        if (FAILED(result)) {
+            continue;
+        }
+
+        UINT32 sampleRate = 0;
+        UINT32 channels = 0;
+        UINT32 averageBytesPerSecond = 0;
+
+        if (FAILED(candidate->GetUINT32(
+                MF_MT_AUDIO_SAMPLES_PER_SECOND, &sampleRate)) ||
+            FAILED(candidate->GetUINT32(
+                MF_MT_AUDIO_NUM_CHANNELS, &channels)) ||
+            FAILED(candidate->GetUINT32(
+                MF_MT_AUDIO_AVG_BYTES_PER_SECOND, &averageBytesPerSecond))) {
+            continue;
+        }
+
+        if (sampleRate == format.sampleRateHz &&
+            channels == requestedChannels &&
+            averageBytesPerSecond == requestedAverageBytesPerSecond) {
+            return candidate.CopyTo(selectedType);
+        }
+    }
+
+    return MF_E_INVALIDMEDIATYPE;
 }
 
 HRESULT initializePcmInputType(
@@ -263,15 +296,17 @@ bool Mp3Encoder::begin(
     outputMayExist_ = true;
 
     Microsoft::WRL::ComPtr<IMFMediaType> outputType;
-    result = MFCreateMediaType(outputType.GetAddressOf());
-    if (SUCCEEDED(result)) {
-        result = initializeMp3OutputType(
-            outputType.Get(),
-            format,
-            bitrate);
-    }
+    result = findMp3OutputType(
+        format,
+        bitrate,
+        outputType.GetAddressOf());
     if (FAILED(result)) {
-        error = hresultText("Configuring the MP3 output format", result);
+        error = hresultText(
+            "Finding the requested MP3 output type from Windows", result);
+        if (result == MF_E_INVALIDMEDIATYPE) {
+            error += " The installed Windows MP3 encoder did not enumerate "
+                     "this exact sample-rate, channel, and bitrate combination.";
+        }
         abort();
         return false;
     }
