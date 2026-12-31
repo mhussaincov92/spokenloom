@@ -19,6 +19,7 @@
 #include "app/resource.h"
 #include "audio/EncoderSettings.h"
 #include "audio/Sapi5ToMp3.h"
+#include "audio/Sapi5ToOpus.h"
 #include "speech/VoiceCatalog.h"
 
 namespace {
@@ -456,24 +457,30 @@ void openTextFile(HWND owner) {
             L"Loaded text file: " + std::wstring(path.data()) +
             L". " + std::to_wstring(text.size()) +
             L" characters are ready for conversion. The editor is hidden; "
-            L"use Create MP3 to continue.");
+            L"use Create audio to continue.");
         if (g_voiceCombo != nullptr) {
             SetFocus(g_voiceCombo);
         }
     }
 }
 
-bool chooseMp3Destination(HWND owner, std::wstring& destination) {
+bool chooseAudioDestination(
+    HWND owner,
+    spokenloom::audio::OutputContainer outputContainer,
+    std::wstring& destination) {
     std::vector<wchar_t> path(32'768, L'\0');
 
     OPENFILENAMEW dialog{};
     dialog.lStructSize = sizeof(dialog);
     dialog.hwndOwner = owner;
-    dialog.lpstrFilter =
-        L"MP3 audio files (*.mp3)\0*.mp3\0All files (*.*)\0*.*\0\0";
+    const bool opus =
+        outputContainer == spokenloom::audio::OutputContainer::OggOpus;
+    dialog.lpstrFilter = opus
+        ? L"Ogg Opus audio files (*.opus)\0*.opus\0All files (*.*)\0*.*\0\0"
+        : L"MP3 audio files (*.mp3)\0*.mp3\0All files (*.*)\0*.*\0\0";
     dialog.lpstrFile = path.data();
     dialog.nMaxFile = static_cast<DWORD>(path.size());
-    dialog.lpstrDefExt = L"mp3";
+    dialog.lpstrDefExt = opus ? L"opus" : L"mp3";
     dialog.Flags = OFN_PATHMUSTEXIST | OFN_OVERWRITEPROMPT | OFN_HIDEREADONLY;
 
     if (!GetSaveFileNameW(&dialog)) {
@@ -537,7 +544,7 @@ void setConversionControls(bool converting) {
     }
 }
 
-void beginMp3Conversion(HWND window) {
+void beginAudioConversion(HWND window) {
     if (g_isConverting) {
         return;
     }
@@ -570,8 +577,8 @@ void beginMp3Conversion(HWND window) {
         MessageBoxW(
             window,
             L"That is a Windows OneCore voice. OneCore voices are discovered "
-            L"and listed, but the first MP3 export path currently uses SAPI 5. "
-            L"OneCore synthesis is the next provider to connect.",
+            L"and listed, but the current MP3 and Opus export paths use SAPI 5. "
+            L"OneCore synthesis is a separate provider integration.",
             L"OneCore voice",
             MB_OK | MB_ICONINFORMATION);
         return;
@@ -843,7 +850,7 @@ LRESULT CALLBACK mainWindowProcedure(
             return 0;
 
         case IDC_CREATE_MP3:
-            beginMp3Conversion(window);
+            beginAudioConversion(window);
             return 0;
 
         case IDC_CANCEL_CONVERSION:
