@@ -62,7 +62,7 @@ BEGIN
     LTEXT           "The text editor is hidden. Use File > Open text... to choose a text file for conversion.",
                     IDC_TEXT_MODE_HELP, 8, 74, 480, 42
 
-    DEFPUSHBUTTON   "&Create MP3...", IDC_CREATE_MP3, 8, 278, 84, 18
+    DEFPUSHBUTTON   "&Create audio...", IDC_CREATE_MP3, 8, 278, 84, 18
     PUSHBUTTON      "Cancel con&version", IDC_CANCEL_CONVERSION, 100, 278, 100, 18
 
     LTEXT           "&Conversion progress:", IDC_PROGRESS_LABEL,
