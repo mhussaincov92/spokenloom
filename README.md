@@ -12,6 +12,7 @@ Spokenloom turns text into audiobooks using local speech engines and direct audi
 - Plain-text editor can be shown on the main screen or hidden so text is loaded through File > Open text... (user setting in Options).
 - UTF-8 / UTF-16 little-endian TXT loading.
 - First SAPI 5 to MP3 conversion path using Windows Media Foundation.
+- Main-window progress bar with throttled screen-reader status announcements and a “Conversion complete” notification when the MP3 is finalised.
 - Direct writing to the final MP3 destination; no intermediate WAV file.
 - Output options for mono/stereo, sample rate, and bitrate.
 
