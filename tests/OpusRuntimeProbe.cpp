@@ -65,9 +65,9 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
         return result;
     }
 
-    const std::vector<unsigned char> bytes(
-        std::istreambuf_iterator<char>(input),
-        std::istreambuf_iterator<char>());
+    const auto inputBegin = std::istreambuf_iterator<char>(input);
+    const auto inputEnd = std::istreambuf_iterator<char>();
+    const std::vector<unsigned char> bytes(inputBegin, inputEnd);
 
     std::size_t offset = 0;
     while (offset < bytes.size()) {
