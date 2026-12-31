@@ -15,6 +15,7 @@ enable_language(RC)
 add_executable(Spokenloom WIN32
     src/main.cpp
     src/app/OptionsDialog.cpp
+    src/speech/VoiceCatalog.cpp
     resources/Spokenloom.rc
 )
 
@@ -34,6 +35,9 @@ target_compile_definitions(Spokenloom PRIVATE
 target_link_libraries(Spokenloom PRIVATE
     comctl32
     user32
+    ole32
+    sapi
+    windowsapp
 )
 
 if(MSVC)
