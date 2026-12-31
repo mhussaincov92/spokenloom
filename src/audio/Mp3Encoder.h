@@ -3,6 +3,8 @@
 #include <filesystem>
 #include <string>
 
+#include <mfapi.h>
+#include <mfobjects.h>
 #include <mfreadwrite.h>
 #include <wrl/client.h>
 
