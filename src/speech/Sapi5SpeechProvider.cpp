@@ -6,6 +6,8 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <cstdio>
+#include <cstring>
 #include <array>
 #include <cstdint>
 #include <limits>
