@@ -1,5 +1,7 @@
 #include "Sapi5ToMp3.h"
 
+#include <utility>
+
 #include "Mp3Encoder.h"
 #include "../speech/ISpeechProvider.h"
 #include "../speech/Sapi5SpeechProvider.h"
@@ -53,6 +55,7 @@ bool createSapi5Mp3(
     const std::filesystem::path& destination,
     const EncoderSettings& settings,
     std::stop_token stopToken,
+    std::function<void(std::size_t completedCharacters, std::size_t totalCharacters)> progress,
     std::string& error) {
 
     error.clear();
@@ -64,7 +67,10 @@ bool createSapi5Mp3(
 
     Mp3PcmSink sink(encoder, settings.outputFormat());
     speech::Sapi5SpeechProvider provider(voice);
-    speech::SpeechRequest request{settings.outputFormat()};
+    speech::SpeechRequest request{
+        settings.outputFormat(),
+        std::move(progress)
+    };
 
     if (!provider.generate(text, request, sink, stopToken, error)) {
         if (error.empty()) {
