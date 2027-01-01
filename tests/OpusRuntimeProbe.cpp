@@ -52,6 +52,7 @@ struct OggInspection {
     bool hasAudioPacket{false};
     bool firstPageHasBos{false};
     bool lastPageHasEos{false};
+    std::uint64_t firstAudioGranulePosition{0};
     std::uint64_t finalGranulePosition{0};
     std::uint16_t preSkip{0};
     std::uint32_t inputRate{0};
@@ -151,6 +152,9 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
             result.hasOpusTags = bodySize >= 8U &&
                 std::memcmp(bytes.data() + bodyOffset, "OpusTags", 8) == 0;
         } else {
+            if (bodySize > 0 && !result.hasAudioPacket) {
+                result.firstAudioGranulePosition = granule;
+            }
             result.hasAudioPacket = result.hasAudioPacket || bodySize > 0;
             if (bodySize > 0 && result.hasOpusHead) {
                 if (decoder == nullptr) {
@@ -438,6 +442,7 @@ bool runEncodingCase(
     const bool correct = inspection.valid &&
         inspection.inputRate == sampleRate &&
         inspection.channels == channelCount &&
+        inspection.firstAudioGranulePosition == 960ULL &&
         inspection.finalGranulePosition == expectedGranule &&
         inspection.finalGranulePosition >= inspection.preSkip &&
         inspection.decodedFrames * 48'000ULL / sampleRate >=
@@ -466,6 +471,7 @@ bool runEncodingCase(
                   << ", non-silent=" << inspection.decodedNonSilentAudio
                   << ", channels=" << static_cast<unsigned int>(inspection.channels)
                   << ", expected channels=" << channelCount
+                  << ", first audio granule=" << inspection.firstAudioGranulePosition
                   << ", final granule=" << inspection.finalGranulePosition
                   << ", packet-decoded frames=" << inspection.decodedFrames
                   << ", file-reader frames at 48 kHz=" << independentReader.decodedFrames48k
@@ -478,7 +484,8 @@ bool runEncodingCase(
                   << inspection.decodedFrames << " packet-decoded samples/channel; "
                   << "libopusfile decoded " << independentReader.decodedFrames48k
                   << " samples/channel at 48 kHz; "
-                  << "final granule position " << inspection.finalGranulePosition
+                  << "first audio granule " << inspection.firstAudioGranulePosition
+                  << "; final granule position " << inspection.finalGranulePosition
                   << "\n";
     }
 
