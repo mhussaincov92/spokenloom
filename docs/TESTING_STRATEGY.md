@@ -7,10 +7,11 @@ Testing is a product feature of the development process. A successful compile is
 - Ordinary commits pushed to a branch do not start a build.
 - The Windows workflow runs when a pull request is opened, reopened, or marked ready for review. It does not run again for every commit pushed to that pull request.
 - A maintainer can start a fresh run with **Actions → Windows tests → Run workflow** when a completed batch needs verification.
+- The manual workflow offers **Run long stress tests**. Leave it off for the quicker functional suite; turn it on to include document mutation and the 15-minute-per-encoder audio soak.
 - The workflow builds and tests on temporary GitHub-hosted Windows runners. It does not upload the Spokenloom executable or generated audio files.
-- Tests create their own small fixtures in a per-process temporary directory and remove them when finished. They must never overwrite user documents or save test outputs in the repository.
+- Tests create their own per-process temporary directories and remove them when finished. They must never overwrite user documents or save test outputs in the repository.
 
-The manual workflow is deliberate: verify a meaningful batch, not every intermediate edit. When the suite becomes larger, fast checks and slower stress tests will be split so that a requested verification run can choose the right depth.
+The manual workflow is deliberate: verify a meaningful batch, not every intermediate edit. Fast PR checks exclude tests labelled `stress` or `soak`; those run only when explicitly requested.
 
 ## Current automated test inventory
 
@@ -27,16 +28,25 @@ CTest is the common entry point for local and CI runs.
 | `AccessibilityRuntime` | Dynamic status text exposes the expected Windows live-region and accessibility event behaviour. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
 | `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against a local fake server, without depending on a live speech service. |
+| `AudioStreamingSoak` (opt-in) | Streams 15 minutes of generated audio through each production encoder using changing PCM block sizes; checks bounded private-memory growth, incomplete stereo-frame rejection, final output creation, and abort cleanup. Uses only temporary MP3/Ogg files and does not stage WAV. |
 
-Run the complete suite after configuring and building:
+Run the normal suite after configuring and building:
 
 ```powershell
 cmake -S . -B build -A x64
 cmake --build build --config Release
+ctest --test-dir build -C Release -LE "stress|soak" --output-on-failure
+```
+
+Opt in to the long-running mutation and audio soak tests:
+
+```powershell
+cmake -S . -B build -A x64 -DSPOKENLOOM_ENABLE_LONG_STRESS_TESTS=ON
+cmake --build build --config Release
 ctest --test-dir build -C Release --output-on-failure
 ```
 
-Run only the document-reader suite:
+Run only the document-reader quick tests:
 
 ```powershell
 ctest --test-dir build -C Release -R DocumentReader --output-on-failure
@@ -54,11 +64,13 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ### 2. Audio and streaming soak tests
 
-- Feed synthetic silence, tones, speech-like samples, clipping, alternating channels, and irregular PCM block sizes through the same encoder interfaces used by the application.
-- Exercise short files, multi-hour-equivalent streams, and 64-bit byte accounting beyond 4 GiB using sparse or simulated sinks where possible, not large files that consume a developer's disk.
-- Measure peak working set/private bytes while streaming. Memory should remain bounded by the configured buffers rather than grow with total audiobook duration.
+- [x] Feed 15 minutes of generated stereo PCM through each production encoder using irregular block sizes and only one reusable in-memory input buffer.
+- [x] Measure process private-memory growth during the soak and enforce a generous upper bound so full-book PCM buffering is detected without relying on fragile exact measurements.
+- [x] Reject an incomplete stereo frame, then continue streaming through the same encoder successfully.
+- [x] Abort each encoder after writing data and confirm its incomplete file is removed.
+- Exercise multi-hour-equivalent streams and 64-bit byte accounting beyond 4 GiB using sparse or simulated sinks where possible, not large files that consume a developer's disk.
 - Inject write failures, disk-full conditions, access-denied paths, cancellation during each pipeline stage, and finalisation errors.
-- Independently inspect generated MP3/Ogg files and confirm failed or cancelled outputs are removed or clearly marked incomplete.
+- Independently decode/inspect complete MP3/Ogg outputs and confirm failed or cancelled outputs are removed or clearly marked incomplete.
 
 ### 3. Speech-provider failure tests
 
