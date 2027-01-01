@@ -334,6 +334,7 @@ target_compile_definitions(SpokenloomOneCoreRuntimeProbe PRIVATE
     _UNICODE
     WIN32_LEAN_AND_MEAN
     NOMINMAX
+    SPOKENLOOM_ONECORE_RUNTIME_TRACE=1
 )
 target_link_libraries(SpokenloomOneCoreRuntimeProbe PRIVATE
     sapi
