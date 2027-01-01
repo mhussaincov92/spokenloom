@@ -578,8 +578,9 @@ bool inspectDecodedMp3(
                     }
 
                     const std::uint64_t minimumFrames =
-                        inputFrames > 8'192U ? inputFrames - 8'192U : inputFrames / 2U;
-                    const std::uint64_t maximumFrames = inputFrames + 8'192U;
+                        inputFrames * 3U / 4U;
+                    const std::uint64_t maximumFrames =
+                        inputFrames * 3U / 2U;
                     const std::uint64_t decodedSampleCount =
                         decodedFrames * expectedChannels;
                     const bool durationValid =
