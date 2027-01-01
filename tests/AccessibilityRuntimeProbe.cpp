@@ -44,17 +44,16 @@ bool check(bool passed, const char* message) {
     return true;
 }
 
-DWORD WINAPI runMsaaFallbackWithoutComWorker(void*) {
-    // This worker thread has never called CoInitializeEx. Prove that COM is
-    // genuinely unavailable before exercising the fallback; do not rely on
-    // balancing CoUninitialize calls on the UI Automation test thread.
-    ULONG_PTR contextToken = 0;
-    const HRESULT contextResult = CoGetContextToken(&contextToken);
-    if (contextResult != CO_E_NOTINITIALIZED) {
-        std::cerr << "FAIL: fallback worker unexpectedly has COM initialised.\\n";
-        return 1;
+HRESULT rejectPropertyServices(
+    IAccPropServices** services) noexcept {
+    if (services != nullptr) {
+        *services = nullptr;
     }
+    // Model the exact activation failure that must trigger the MSAA fallback.
+    return CO_E_NOTINITIALIZED;
+}
 
+DWORD WINAPI runMsaaFallbackWorker(void*) {
     HWND parent = CreateWindowExW(
         0,
         L"STATIC",
@@ -66,7 +65,7 @@ DWORD WINAPI runMsaaFallbackWithoutComWorker(void*) {
         GetModuleHandleW(nullptr),
         nullptr);
     if (parent == nullptr) {
-        std::cerr << "FAIL: create no-COM fallback parent window.\\n";
+        std::cerr << "FAIL: create MSAA fallback parent window.\n";
         return 1;
     }
 
@@ -82,7 +81,7 @@ DWORD WINAPI runMsaaFallbackWithoutComWorker(void*) {
         nullptr);
     if (status == nullptr) {
         DestroyWindow(parent);
-        std::cerr << "FAIL: create no-COM fallback status control.\\n";
+        std::cerr << "FAIL: create MSAA fallback status control.\n";
         return 1;
     }
 
@@ -101,7 +100,10 @@ DWORD WINAPI runMsaaFallbackWithoutComWorker(void*) {
         GetCurrentThreadId(),
         WINEVENT_OUTOFCONTEXT);
 
-    spokenloom::app::LiveRegionAnnouncer fallbackAnnouncer;
+    // Force property-service activation to fail, independent of the runner's
+    // COM apartment setup. attach() must retain the HWND for announce().
+    spokenloom::app::LiveRegionAnnouncer fallbackAnnouncer(
+        &rejectPropertyServices);
     const bool fallbackAttached = fallbackAnnouncer.attach(status);
     SetWindowTextW(status, L"Generating audio: 75 percent complete.");
     fallbackAnnouncer.announce();
@@ -127,24 +129,24 @@ DWORD WINAPI runMsaaFallbackWithoutComWorker(void*) {
 
     bool passed = true;
     passed = check(
-        !fallbackAttached,
-        "UI Automation live-region setup reports failure when COM is unavailable.") && passed;
+        !fallbackAttached && !fallbackAnnouncer.enabled(),
+        "Live-region activation failure leaves the fallback announcer available.") && passed;
     passed = check(
         fallbackEventReceived,
-        "MSAA name-change fallback announces the status control on a thread without COM.") && passed;
+        "MSAA name-change fallback raises EVENT_OBJECT_NAMECHANGE.") && passed;
     return passed ? 0U : 1U;
 }
 
-bool runMsaaFallbackWithoutComThread() {
+bool runMsaaFallbackTestThread() {
     HANDLE worker = CreateThread(
         nullptr,
         0,
-        runMsaaFallbackWithoutComWorker,
+        runMsaaFallbackWorker,
         nullptr,
         0,
         nullptr);
     if (worker == nullptr) {
-        return check(false, "Create an isolated no-COM worker thread for the MSAA fallback test.");
+        return check(false, "Create a worker thread for the MSAA fallback test.");
     }
 
     const DWORD waitResult = WaitForSingleObject(worker, 10'000U);
@@ -156,7 +158,7 @@ bool runMsaaFallbackWithoutComThread() {
 
     return check(
         readExitCode && exitCode == 0U,
-        "The isolated no-COM MSAA fallback test completes successfully.");
+        "The deterministic MSAA fallback test completes successfully.");
 }
 
 } // namespace
@@ -387,7 +389,7 @@ int main() {
         !announcer.enabled(),
         "The live-region accessibility property is released on detach.") && passed;
 
-    passed = runMsaaFallbackWithoutComThread() && passed;
+    passed = runMsaaFallbackTestThread() && passed;
 
     DestroyWindow(parent);
     if (ownsComApartment) CoUninitialize();
