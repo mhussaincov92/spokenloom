@@ -107,7 +107,11 @@ bool runStreamingSoak(
     // Measure from before encoder startup so setup allocations are included.
     std::uint64_t baselinePrivateBytes = 0;
     std::uint64_t peakPrivateBytes = 0;
-    const bool memoryMetricsAvailable = readPrivateBytes(baselinePrivateBytes);
+    if (!readPrivateBytes(baselinePrivateBytes)) {
+        std::cerr << "FAIL: " << label
+                  << " could not read process private-memory metrics.\n";
+        return false;
+    }
     peakPrivateBytes = baselinePrivateBytes;
 
     std::string error;
@@ -159,21 +163,27 @@ bool runStreamingSoak(
         framesWritten += framesThisBlock;
         ++blockIndex;
 
-        if (memoryMetricsAvailable && (blockIndex % 128U) == 0U) {
+        if ((blockIndex % 128U) == 0U) {
             std::uint64_t currentPrivateBytes = 0;
-            if (readPrivateBytes(currentPrivateBytes)) {
-                peakPrivateBytes = (std::max)(peakPrivateBytes, currentPrivateBytes);
+            if (!readPrivateBytes(currentPrivateBytes)) {
+                std::cerr << "FAIL: " << label
+                          << " could not sample process private memory during streaming.\n";
+                encoder.abort();
+                return false;
             }
+            peakPrivateBytes = (std::max)(peakPrivateBytes, currentPrivateBytes);
         }
     }
 
     // Capture the end of the input stream before finalisation can release buffers.
-    if (memoryMetricsAvailable) {
-        std::uint64_t currentPrivateBytes = 0;
-        if (readPrivateBytes(currentPrivateBytes)) {
-            peakPrivateBytes = (std::max)(peakPrivateBytes, currentPrivateBytes);
-        }
+    std::uint64_t currentPrivateBytes = 0;
+    if (!readPrivateBytes(currentPrivateBytes)) {
+        std::cerr << "FAIL: " << label
+                  << " could not sample process private memory before finalisation.\n";
+        encoder.abort();
+        return false;
     }
+    peakPrivateBytes = (std::max)(peakPrivateBytes, currentPrivateBytes);
 
     if (!encoder.finish(error)) {
         std::cerr << "FAIL: " << label << " could not finalise: " << error << "\n";
@@ -181,12 +191,13 @@ bool runStreamingSoak(
         return false;
     }
 
-    if (memoryMetricsAvailable) {
-        std::uint64_t finalPrivateBytes = 0;
-        if (readPrivateBytes(finalPrivateBytes)) {
-            peakPrivateBytes = (std::max)(peakPrivateBytes, finalPrivateBytes);
-        }
+    std::uint64_t finalPrivateBytes = 0;
+    if (!readPrivateBytes(finalPrivateBytes)) {
+        std::cerr << "FAIL: " << label
+                  << " could not sample process private memory after finalisation.\n";
+        return false;
     }
+    peakPrivateBytes = (std::max)(peakPrivateBytes, finalPrivateBytes);
 
     std::error_code fileError;
     const std::uintmax_t outputBytes = std::filesystem::file_size(
@@ -208,8 +219,7 @@ bool runStreamingSoak(
         return false;
     }
 
-    if (memoryMetricsAvailable &&
-        peakPrivateBytes > baselinePrivateBytes &&
+    if (peakPrivateBytes > baselinePrivateBytes &&
         peakPrivateBytes - baselinePrivateBytes > kMaximumPrivateGrowthBytes) {
         std::cerr << "FAIL: " << label << " private memory grew by "
                   << (peakPrivateBytes - baselinePrivateBytes)
@@ -229,14 +239,10 @@ bool runStreamingSoak(
               << (kSoakMinutes * 60ULL) << " minutes of audio in "
               << blockIndex << " irregular PCM blocks; "
               << outputBytes << " output bytes";
-    if (memoryMetricsAvailable) {
-        std::cout << "; peak private-memory growth "
-                  << (peakPrivateBytes >= baselinePrivateBytes
-                      ? peakPrivateBytes - baselinePrivateBytes : 0ULL)
-                  << " bytes";
-    } else {
-        std::cout << "; private-memory metrics unavailable";
-    }
+    std::cout << "; peak private-memory growth "
+              << (peakPrivateBytes >= baselinePrivateBytes
+                  ? peakPrivateBytes - baselinePrivateBytes : 0ULL)
+              << " bytes";
     std::cout << ".\n";
     return true;
 }
