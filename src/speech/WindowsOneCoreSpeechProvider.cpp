@@ -7,6 +7,8 @@
 #include <mfreadwrite.h>
 #include <wrl/client.h>
 
+#include <winrt/Windows.Foundation.h>
+#include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.SpeechSynthesis.h>
 #include <winrt/Windows.Storage.Streams.h>
 #include <winrt/base.h>
