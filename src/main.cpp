@@ -32,6 +32,7 @@
 #include "speech/SapiRateAdjustment.h"
 #include "speech/Sapi5SpeechProvider.h"
 #include "speech/OpenAiCompatibleSpeechProvider.h"
+#include "speech/WindowsOneCoreSpeechProvider.h"
 
 namespace {
 
@@ -866,7 +867,7 @@ void beginAudioConversion(HWND window) {
         SendMessageW(g_voiceCombo, CB_GETCURSEL, 0, 0));
 
     if (selectedItem == CB_ERR) {
-        MessageBoxW(window, L"Select an installed SAPI 5 voice first.",
+        MessageBoxW(window, L"Select an installed speech voice first.",
                     L"Create audio", MB_OK | MB_ICONWARNING);
         SetFocus(g_voiceCombo);
         return;
@@ -886,17 +887,6 @@ void beginAudioConversion(HWND window) {
     }
 
     const auto selectedVoice = g_voices[static_cast<std::size_t>(voiceIndex)];
-    if (selectedVoice.engine ==
-        spokenloom::speech::SpeechEngineKind::WindowsOneCore) {
-        MessageBoxW(
-            window,
-            L"Windows OneCore voices are discovered and listed, but their "
-            L"synthesis provider is not enabled yet. Choose a SAPI 5 or "
-            L"configured OpenAI-compatible voice.",
-            L"OneCore voice",
-            MB_OK | MB_ICONINFORMATION);
-        return;
-    }
     if (selectedVoice.engine ==
         spokenloom::speech::SpeechEngineKind::OpenAiCompatible &&
         !g_openAiCompatibleSpeech.enabled) {
@@ -1035,6 +1025,10 @@ void beginAudioConversion(HWND window) {
                     provider = std::make_unique<
                         spokenloom::speech::Sapi5SpeechProvider>(selectedVoice);
                 } else if (selectedVoice.engine ==
+                           spokenloom::speech::SpeechEngineKind::WindowsOneCore) {
+                    provider = std::make_unique<
+                        spokenloom::speech::WindowsOneCoreSpeechProvider>(selectedVoice);
+                } else if (selectedVoice.engine ==
                            spokenloom::speech::SpeechEngineKind::OpenAiCompatible) {
                     provider = std::make_unique<
                         spokenloom::speech::OpenAiCompatibleSpeechProvider>(
@@ -1129,7 +1123,7 @@ void beginBatchConversion(HWND window) {
     if (selectedItem == CB_ERR) {
         MessageBoxW(
             window,
-            L"Select an installed SAPI 5 voice before starting a batch.",
+            L"Select an installed speech voice before starting a batch.",
             L"Batch conversion",
             MB_OK | MB_ICONWARNING);
         SetFocus(g_voiceCombo);
@@ -1152,16 +1146,6 @@ void beginBatchConversion(HWND window) {
     }
 
     const auto selectedVoice = g_voices[static_cast<std::size_t>(voiceIndex)];
-    if (selectedVoice.engine ==
-        spokenloom::speech::SpeechEngineKind::WindowsOneCore) {
-        MessageBoxW(
-            window,
-            L"Windows OneCore voice synthesis is not enabled yet. Choose SAPI 5 "
-            L"or a configured OpenAI-compatible voice for batch conversion.",
-            L"Batch conversion",
-            MB_OK | MB_ICONINFORMATION);
-        return;
-    }
     if (selectedVoice.engine ==
         spokenloom::speech::SpeechEngineKind::OpenAiCompatible &&
         !g_openAiCompatibleSpeech.enabled) {
@@ -1248,6 +1232,10 @@ void beginBatchConversion(HWND window) {
                     spokenloom::speech::SpeechEngineKind::Sapi5) {
                     provider = std::make_unique<
                         spokenloom::speech::Sapi5SpeechProvider>(selectedVoice);
+                } else if (selectedVoice.engine ==
+                           spokenloom::speech::SpeechEngineKind::WindowsOneCore) {
+                    provider = std::make_unique<
+                        spokenloom::speech::WindowsOneCoreSpeechProvider>(selectedVoice);
                 } else if (selectedVoice.engine ==
                            spokenloom::speech::SpeechEngineKind::OpenAiCompatible) {
                     provider = std::make_unique<
