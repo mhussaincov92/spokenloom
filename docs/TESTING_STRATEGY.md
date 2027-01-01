@@ -26,7 +26,7 @@ CTest is the common entry point for local and CI runs.
 | `DocumentReaderMutation` | Verifies each unmodified DOCX/EPUB seed first, then runs reproducible byte mutations, random malformed inputs, deep XML nesting, and encoded EPUB path-traversal rejection. |
 | `PreferencesRuntime` | Persistent settings survive a registry round-trip. |
 | `SapiRateRuntime` | Supported SAPI rate values are applied, read back, and used to generate in-memory audio where a voice is installed. |
-| `AccessibilityRuntime` | Dynamic status text exposes the expected Windows live-region and accessibility event behaviour. |
+| `AccessibilityRuntime` | UI Automation exposes the polite live region and progress/status properties; if live-region registration is unavailable, the MSAA name-change fallback still raises a status event. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
 | `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against a local fake server, without depending on a live speech service. |
 | `AudioStreamingSoak` (opt-in) | Streams 15 minutes through each production encoder using changing PCM block sizes; requires private-memory samples before startup, during streaming, and around finalisation, with a 64 MiB ceiling below either complete PCM input stream; fails rather than skipping the memory check if sampling is unavailable; checks incomplete stereo-frame rejection, final output creation, and abort cleanup. Uses temporary MP3/Ogg files and does not stage WAV. |
@@ -97,7 +97,16 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ## Current validation status
 
-The opt-in mutation and audio soak probes have been source-reviewed and hardened, but they have **not yet been compiled or executed on Windows**. Their presence in CTest is not a passing test result. Run them only as part of a deliberate full validation batch.
+**Initial full Windows stress battery — passed (2027-01-01, run [53071032286](https://github.com/mhussaincov92/spokenloom/actions/runs/53071032286)):**
+
+- Windows Server 2022 and `windows-latest`: configuration and full application/probe build passed.
+- Full CTest inventory: 15/15 passed on each runner.
+- `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners.
+- No artifacts were uploaded.
+
+That successful run tested feature commit `3b82e2746397c4808d9b5dc1436bc64602137f15`. A follow-up run, [53073872639](https://github.com/mhussaincov92/spokenloom/actions/runs/53073872639), is validating the later warning cleanups and the new MSAA fallback regression test from commit `22900d18e7f4b862df585570d78792a1482ae176`. At the time of this update, both Windows jobs have configured successfully and are building; **the follow-up source revision is not yet validated**.
+
+The initial results do not replace hands-on playback, NVDA testing, or testing against the user's actual local speech service.
 
 ## Test result rules
 
