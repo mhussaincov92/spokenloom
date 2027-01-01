@@ -293,7 +293,10 @@ IndependentOggOpusInspection inspectWithLibOpusFile(
     }
     result.declaredFrames48k = static_cast<std::uint64_t>(declaredFrames);
     if (result.declaredFrames48k != expectedFrames48k) {
-        result.error = "libopusfile reported an unexpected decoded duration.";
+        result.error = "libopusfile reported " +
+            std::to_string(result.declaredFrames48k) +
+            " decoded samples per channel at 48 kHz; expected " +
+            std::to_string(expectedFrames48k) + ".";
         return result;
     }
 
