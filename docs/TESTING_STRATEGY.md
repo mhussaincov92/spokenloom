@@ -106,11 +106,13 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 That successful run tested feature commit `3b82e2746397c4808d9b5dc1436bc64602137f15`.
 
-**Follow-up result — failed (2027-01-01):** Runs [53073872639](https://github.com/mhussaincov92/spokenloom/actions/runs/53073872639) and [53074030888](https://github.com/mhussaincov92/spokenloom/actions/runs/53074030888) both built the later source successfully on Windows Server 2022 and `windows-latest`, but each reported 14/15 tests passing. The only failure was `AccessibilityRuntime`: its new no-COM fallback case attempted to uninitialise COM on a thread that had already used UI Automation. The regular live-region, progress, status text, mutation, and audio soak checks passed in the initial CTest inventory. The three-repeat stress step was skipped because CTest stops the job on the accessibility failure.
+**Accessibility follow-up — failed on all three subsequent runs:** Runs [53073872639](https://github.com/mhussaincov92/spokenloom/actions/runs/53073872639), [53074030888](https://github.com/mhussaincov92/spokenloom/actions/runs/53074030888), and [53126978472](https://github.com/mhussaincov92/spokenloom/actions/runs/53126978472) all built successfully on Windows Server 2022 and `windows-latest`, but failed the `AccessibilityRuntime` regression test (14/15 passing). The original live-region, progress, percentage text, Cancel state, and `EVENT_OBJECT_LIVEREGIONCHANGED` checks passed. Document mutation and the 15-minute MP3/Opus soak also passed their initial CTest invocation. The repeat battery was skipped because the test suite stopped at the accessibility failure.
 
-**Correction under validation:** Commit `c413d4e803dbf44ef4f2cd87a928996a7a97c42e` moves the no-COM regression case to a fresh worker thread and verifies `CoGetContextToken` returns `CO_E_NOTINITIALIZED` before testing the MSAA name-change event. Run [53126978472](https://github.com/mhussaincov92/spokenloom/actions/runs/53126978472) checks this correction on both Windows runners. Its result is still pending. The validation workflow uploads no artifacts.
+The first fallback test tried to remove COM from a thread that had already used UI Automation. The second used a fresh worker and `CoGetContextToken`, but both hosted Windows environments reported that COM was already initialised on that worker. Neither test proved the fallback path reliably.
 
-The initial results do not replace hands-on playback, NVDA testing, or testing against the user's actual local speech service.
+**Deterministic correction prepared:** The latest source introduces an optional property-service activation callback in `LiveRegionAnnouncer`. The production default still calls `CoCreateInstance`; the regression test injects `CO_E_NOTINITIALIZED` and verifies that the existing MSAA `EVENT_OBJECT_NAMECHANGE` fallback is emitted. This removes dependence on the hosted runner's COM apartment startup state. Windows validation is still required before this correction is accepted.
+
+The validation workflow uploads no artifacts. The initial green run remains valid for its earlier source snapshot; it does not certify the latest accessibility changes. These results do not replace hands-on playback, NVDA testing, or testing against the user's actual local speech service.
 
 ## Test result rules
 
