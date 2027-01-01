@@ -237,6 +237,8 @@ Investigate an optional generic OpenAI-compatible speech-provider interface for 
 
 - [x] Register the existing Windows runtime probes with CTest so local and CI runs use one test inventory.
 - [x] Add a deterministic document-import mutation probe covering valid DOCX/EPUB seeds, byte mutations, malformed random inputs, deep XML nesting, and encoded EPUB path traversal.
+- [x] Add an opt-in 15-minute audio streaming soak for the production MP3 and Ogg Opus encoders, using bounded irregular PCM blocks, private-memory growth checks, invalid-frame rejection, and abort cleanup.
+- [x] Keep long mutation/soak tests out of quick PR checks; expose them through an explicit manual workflow input.
 - [x] Stop automatic builds on ordinary branch pushes and on every commit pushed to a pull request.
 - [x] Remove routine executable artifact uploads; CI test executables remain on temporary runners.
 - [ ] Expand document-importer limits and malformed-format regression fixtures.
