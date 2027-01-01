@@ -280,6 +280,8 @@ target_link_libraries(Spokenloom PRIVATE
     uiautomationcore
     uuid
     winhttp
+    ws2_32
+    iphlpapi
 )
 
 if(MSVC)
@@ -444,6 +446,7 @@ target_link_libraries(SpokenloomOpenAiCompatibleRuntimeProbe PRIVATE
     sapi
     windowsapp
     ws2_32
+    iphlpapi
     opus
 )
 if(MSVC)

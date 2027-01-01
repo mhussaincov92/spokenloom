@@ -2,6 +2,7 @@
 
 #include <string>
 #include <string_view>
+#include <stop_token>
 #include <vector>
 
 namespace spokenloom::speech {
@@ -15,6 +16,11 @@ namespace spokenloom::speech {
 
 // Ollama-specific metadata returned by POST /api/show. These fields must not
 // be assumed to exist on arbitrary OpenAI-compatible servers.
+struct LocalOllamaService {
+    std::wstring baseUrl;
+    std::vector<std::wstring> installedModels;
+};
+
 struct OllamaSpeechCapabilities {
     bool metadataAvailable{false};
     bool speechSupportKnown{false};
@@ -25,6 +31,25 @@ struct OllamaSpeechCapabilities {
     double fixedSpeed{1.0};
     std::vector<std::wstring> voices;
 };
+
+[[nodiscard]] bool parseOllamaInstalledModels(
+    std::string_view utf8Json,
+    std::vector<std::wstring>& modelIds,
+    std::wstring& error);
+
+// Quick, direct check of the Ollama listener on this PC (127.0.0.1:11434).
+// No proxy or external network is used.
+[[nodiscard]] bool detectLocalOllama(
+    LocalOllamaService& service,
+    bool& found,
+    std::wstring& error);
+
+// Scan only the active Wi-Fi/Ethernet adapter's current IPv4 /24 segment,
+// checking the Ollama port 11434. Never scans public addresses.
+[[nodiscard]] bool scanLocalNetworkForOllama(
+    std::vector<LocalOllamaService>& services,
+    std::stop_token stopToken,
+    std::wstring& error);
 
 [[nodiscard]] bool parseOllamaSpeechCapabilities(
     std::string_view utf8Json,

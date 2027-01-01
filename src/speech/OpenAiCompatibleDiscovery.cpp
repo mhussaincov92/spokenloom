@@ -1,14 +1,20 @@
 #include "OpenAiCompatibleDiscovery.h"
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
+#include <iphlpapi.h>
 #include <winhttp.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/base.h>
 
 #include <algorithm>
+#include <atomic>
 #include <limits>
+#include <mutex>
 #include <string>
+#include <thread>
 #include <cwctype>
 #include <cwchar>
 
@@ -127,6 +133,58 @@ bool parseOpenAiCompatibleModelList(
     } catch (...) {
         modelIds.clear();
         error = L"The speech service model-list metadata could not be parsed.";
+        return false;
+    }
+}
+
+bool parseOllamaInstalledModels(
+    std::string_view utf8Json,
+    std::vector<std::wstring>& modelIds,
+    std::wstring& error) {
+
+    modelIds.clear();
+    error.clear();
+
+    std::wstring json;
+    if (!utf8ToWide(utf8Json, json)) {
+        error = L"The Ollama model list is empty, too large, or not valid UTF-8.";
+        return false;
+    }
+
+    try {
+        using namespace winrt::Windows::Data::Json;
+        const JsonObject root = JsonObject::Parse(winrt::hstring(json));
+        if (!root.HasKey(L"models") ||
+            root.GetNamedValue(L"models").ValueType() != JsonValueType::Array) {
+            error = L"The Ollama response does not contain a models array.";
+            return false;
+        }
+
+        const JsonArray items = root.GetNamedArray(L"models");
+        for (const auto& item : items) {
+            if (item.ValueType() != JsonValueType::Object) continue;
+            const JsonObject model = item.GetObject();
+            std::wstring id;
+            if (model.HasKey(L"name") &&
+                model.GetNamedValue(L"name").ValueType() == JsonValueType::String) {
+                id = model.GetNamedString(L"name").c_str();
+            } else if (model.HasKey(L"model") &&
+                       model.GetNamedValue(L"model").ValueType() == JsonValueType::String) {
+                id = model.GetNamedString(L"model").c_str();
+            }
+            if (!id.empty() &&
+                std::find(modelIds.begin(), modelIds.end(), id) == modelIds.end()) {
+                modelIds.push_back(std::move(id));
+            }
+        }
+        return true;
+    } catch (const winrt::hresult_error& exception) {
+        modelIds.clear();
+        error = winrtError(exception);
+        return false;
+    } catch (...) {
+        modelIds.clear();
+        error = L"The Ollama model-list response could not be parsed.";
         return false;
     }
 }
@@ -302,7 +360,9 @@ bool requestJson(
     std::wstring_view apiKey,
     std::string_view requestBody,
     std::string& responseBody,
-    std::wstring& error) {
+    std::wstring& error,
+    DWORD connectionTimeoutMs = 3000,
+    bool directConnection = false) {
 
     responseBody.clear();
     error.clear();
@@ -318,7 +378,7 @@ bool requestJson(
 
     UniqueInternetHandle session(WinHttpOpen(
         L"Spokenloom/0.1",
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        directConnection ? WINHTTP_ACCESS_TYPE_NO_PROXY : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
         0));
@@ -326,7 +386,7 @@ bool requestJson(
         error = L"Windows could not start the HTTP session for service discovery.";
         return false;
     }
-    (void)WinHttpSetTimeouts(session.get(), 3000, 3000, 5000, 10000);
+    (void)WinHttpSetTimeouts(session.get(), 3000, connectionTimeoutMs, 5000, connectionTimeoutMs);
 
     UniqueInternetHandle connection(WinHttpConnect(
         session.get(), endpoint.host.c_str(), endpoint.port, 0));
@@ -481,6 +541,187 @@ bool makeModelRequestJson(std::wstring_view model, std::string& body) {
 }
 
 } // namespace
+
+namespace {
+
+std::wstring ipv4ToWideString(std::uint32_t address) {
+    return std::to_wstring((address >> 24U) & 0xFFU) + L"." +
+        std::to_wstring((address >> 16U) & 0xFFU) + L"." +
+        std::to_wstring((address >> 8U) & 0xFFU) + L"." +
+        std::to_wstring(address & 0xFFU);
+}
+
+bool probeLocalOllamaHost(
+    const std::wstring& host,
+    DWORD timeoutMs,
+    LocalOllamaService& service) {
+
+    service = {};
+    ServiceDiscoveryEndpoint endpoint;
+    endpoint.host = host;
+    endpoint.port = 11434;
+    endpoint.requestFlags = 0;
+
+    std::string response;
+    std::wstring requestError;
+    if (!requestJson(
+            endpoint, L"GET", L"/api/tags", {}, {}, response,
+            requestError, timeoutMs, true)) {
+        return false;
+    }
+
+    std::vector<std::wstring> models;
+    std::wstring parseError;
+    if (!parseOllamaInstalledModels(response, models, parseError)) return false;
+
+    service.baseUrl = L"http://" + host + L":11434/v1";
+    service.installedModels = std::move(models);
+    return true;
+}
+
+} // namespace
+
+bool detectLocalOllama(
+    LocalOllamaService& service,
+    bool& found,
+    std::wstring& error) {
+
+    service = {};
+    found = false;
+    error.clear();
+    found = probeLocalOllamaHost(L"127.0.0.1", 650, service);
+    return true;
+}
+
+bool scanLocalNetworkForOllama(
+    std::vector<LocalOllamaService>& services,
+    std::stop_token stopToken,
+    std::wstring& error) {
+
+    services.clear();
+    error.clear();
+    if (stopToken.stop_requested()) {
+        error = L"Local-network scan cancelled.";
+        return false;
+    }
+
+    ULONG bufferSize = 16U * 1024U;
+    std::vector<unsigned char> adapterBuffer(bufferSize);
+    ULONG adapterResult = GetAdaptersAddresses(
+        AF_INET,
+        GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+        nullptr,
+        reinterpret_cast<IP_ADAPTER_ADDRESSES*>(adapterBuffer.data()),
+        &bufferSize);
+    if (adapterResult == ERROR_BUFFER_OVERFLOW) {
+        adapterBuffer.resize(bufferSize);
+        adapterResult = GetAdaptersAddresses(
+            AF_INET,
+            GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST | GAA_FLAG_SKIP_DNS_SERVER,
+            nullptr,
+            reinterpret_cast<IP_ADAPTER_ADDRESSES*>(adapterBuffer.data()),
+            &bufferSize);
+    }
+    if (adapterResult != NO_ERROR) {
+        error = L"Windows could not enumerate active local-network adapters.";
+        return false;
+    }
+
+    std::vector<std::wstring> candidates;
+    for (const auto* adapter =
+             reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(adapterBuffer.data());
+         adapter != nullptr && candidates.size() < 512U;
+         adapter = adapter->Next) {
+
+        if (stopToken.stop_requested()) {
+            error = L"Local-network scan cancelled.";
+            return false;
+        }
+        if (adapter->OperStatus != IfOperStatusUp ||
+            (adapter->IfType != IF_TYPE_ETHERNET_CSMACD &&
+             adapter->IfType != IF_TYPE_IEEE80211)) {
+            continue;
+        }
+
+        for (const auto* unicast = adapter->FirstUnicastAddress;
+             unicast != nullptr && candidates.size() < 512U;
+             unicast = unicast->Next) {
+
+            if (unicast->Address.lpSockaddr == nullptr ||
+                unicast->Address.lpSockaddr->sa_family != AF_INET) {
+                continue;
+            }
+            const auto* socketAddress =
+                reinterpret_cast<const SOCKADDR_IN*>(unicast->Address.lpSockaddr);
+            const std::uint32_t address = ntohl(socketAddress->sin_addr.s_addr);
+            const unsigned int firstOctet = (address >> 24U) & 0xFFU;
+            if (address == 0U || firstOctet == 127U || firstOctet >= 224U) continue;
+
+            // Lantern-style bounded discovery: for networks wider than /24,
+            // scan only the /24 slice containing this device. Never sweep a
+            // large corporate subnet or the public internet.
+            const unsigned int prefix = (std::max)(
+                24U, static_cast<unsigned int>(unicast->OnLinkPrefixLength));
+            if (prefix > 30U) continue;
+            const std::uint32_t mask = 0xFFFFFFFFU << (32U - prefix);
+            const std::uint32_t network = address & mask;
+            const std::uint32_t broadcast = network | ~mask;
+            for (std::uint32_t candidate = network + 1U;
+                 candidate < broadcast && candidates.size() < 512U;
+                 ++candidate) {
+                if (candidate == address) continue;
+                candidates.push_back(ipv4ToWideString(candidate));
+            }
+        }
+    }
+
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(
+        std::unique(candidates.begin(), candidates.end()),
+        candidates.end());
+    if (candidates.empty()) {
+        error = L"No active Wi-Fi or Ethernet IPv4 subnet was available to scan.";
+        return false;
+    }
+
+    std::atomic_size_t nextCandidate{0};
+    std::mutex resultsMutex;
+    std::vector<LocalOllamaService> found;
+    const std::size_t workerCount = (std::min)(
+        static_cast<std::size_t>(32U), candidates.size());
+    std::vector<std::jthread> workers;
+    workers.reserve(workerCount);
+
+    for (std::size_t worker = 0; worker < workerCount; ++worker) {
+        workers.emplace_back([&](std::stop_token workerStop) {
+            while (!stopToken.stop_requested() &&
+                   !workerStop.stop_requested()) {
+                const std::size_t index =
+                    nextCandidate.fetch_add(1U, std::memory_order_relaxed);
+                if (index >= candidates.size()) break;
+
+                LocalOllamaService service;
+                if (probeLocalOllamaHost(candidates[index], 650, service)) {
+                    std::lock_guard<std::mutex> lock(resultsMutex);
+                    found.push_back(std::move(service));
+                }
+            }
+        });
+    }
+
+    workers.clear(); // jthread destructors join all bounded probes.
+    if (stopToken.stop_requested()) {
+        error = L"Local-network scan cancelled.";
+        return false;
+    }
+
+    std::sort(found.begin(), found.end(),
+        [](const LocalOllamaService& left, const LocalOllamaService& right) {
+            return left.baseUrl < right.baseUrl;
+        });
+    services = std::move(found);
+    return true;
+}
 
 bool discoverOpenAiCompatibleModels(
     const std::wstring& baseUrl,

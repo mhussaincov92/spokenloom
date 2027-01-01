@@ -766,6 +766,24 @@ int main() {
             !discoveryError.empty(),
         "Malformed model entries are rejected instead of creating false model choices.") && passed;
 
+    std::vector<std::wstring> ollamaTagModels;
+    constexpr std::string_view ollamaTagsJson =
+        R"json({"models":[{"name":"phonon:latest","model":"phonon:latest"},{"name":"gemma4:e2b","model":"gemma4:e2b"},{"name":"phonon:latest"}]})json";
+    passed = check(
+        parseOllamaInstalledModels(ollamaTagsJson, ollamaTagModels, discoveryError) &&
+            ollamaTagModels.size() == 2U &&
+            ollamaTagModels[0] == L"phonon:latest" &&
+            ollamaTagModels[1] == L"gemma4:e2b",
+        "Ollama tag discovery returns installed model names without duplicates.") && passed;
+
+    passed = check(
+        !parseOllamaInstalledModels(
+            R"json({"models":"phonon"})json",
+            ollamaTagModels,
+            discoveryError) &&
+            !discoveryError.empty(),
+        "Malformed Ollama tag responses are rejected.") && passed;
+
     OllamaSpeechCapabilities ollamaCapabilities;
     constexpr std::string_view speechModelJson =
         R"json({"capabilities":["completion","tools","speech"],"voices":["Zoey","Freya","default"]})json";
