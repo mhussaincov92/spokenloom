@@ -14,6 +14,8 @@
 #include <cwchar>
 #include <cwctype>
 #include <string>
+#include <mutex>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -29,6 +31,12 @@ struct SpeechServiceDialogContext {
     bool speechCapable{false};
     std::wstring checkedBaseUrl;
     std::wstring checkedModel;
+    std::vector<speech::LocalOllamaService> localOllamaServers;
+    std::mutex scanResultMutex;
+    std::vector<speech::LocalOllamaService> completedNetworkScan;
+    std::wstring networkScanError;
+    bool networkScanSucceeded{false};
+    std::jthread networkScanWorker;
 };
 
 std::wstring getDialogText(HWND dialog, int controlId) {
@@ -59,13 +67,9 @@ std::wstring trim(std::wstring value) {
     return std::wstring(first, last);
 }
 
-bool isLoopback(const std::wstring& host) {
-    std::wstring value = host;
-    std::transform(value.begin(), value.end(), value.begin(),
-        [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
-    return value == L"localhost" ||
-        value == L"127.0.0.1" ||
-        value == L"::1";
+bool isLocalOrPrivateHost(const std::wstring& host) {
+    return speech::isLocalOpenAiCompatibleScope(
+        speech::classifyOpenAiCompatibleHost(host));
 }
 
 void wipe(std::wstring& value) noexcept {
@@ -84,6 +88,112 @@ public:
 private:
     std::wstring& value_;
 };
+
+void updateEndpointScopeStatus(HWND dialog, const std::wstring& baseUrl) {
+    std::wstring status;
+    switch (speech::classifyOpenAiCompatibleBaseUrl(baseUrl)) {
+    case speech::OpenAiCompatibleNetworkScope::Loopback:
+        status = L"Location: This PC only. Loopback means the service runs on this computer.";
+        break;
+    case speech::OpenAiCompatibleNetworkScope::PrivateNetwork:
+        status = L"Location: Private LAN/VPN. Book text will go to another device on your private network.";
+        break;
+    case speech::OpenAiCompatibleNetworkScope::PublicNetwork:
+        status = L"Location: Public IP address. Book text will leave your private network; HTTPS and an API key are required.";
+        break;
+    case speech::OpenAiCompatibleNetworkScope::UnclassifiedHost:
+    default:
+        status = L"Location: Not confirmed as local. Treat this hostname as remote; HTTPS and an API key are required.";
+        break;
+    }
+    SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_SCOPE_STATUS, status.c_str());
+}
+
+void populateLocalOllamaServers(
+    HWND dialog,
+    SpeechServiceDialogContext& context) {
+
+    const HWND combo = GetDlgItem(dialog, IDC_SPEECH_SERVICE_LOCAL_SERVERS);
+    if (combo == nullptr) return;
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+
+    for (std::size_t index = 0; index < context.localOllamaServers.size(); ++index) {
+        const auto& service = context.localOllamaServers[index];
+        const bool loopback =
+            speech::classifyOpenAiCompatibleBaseUrl(service.baseUrl) ==
+            speech::OpenAiCompatibleNetworkScope::Loopback;
+        const std::wstring label =
+            (loopback ? L"Ollama on this PC — " : L"Ollama on private network — ") +
+            service.baseUrl + L" (" +
+            std::to_wstring(service.installedModels.size()) + L" installed models)";
+        const LRESULT item = SendMessageW(
+            combo, CB_ADDSTRING, 0, reinterpret_cast<LPARAM>(label.c_str()));
+        if (item != CB_ERR && item != CB_ERRSPACE) {
+            SendMessageW(
+                combo, CB_SETITEMDATA,
+                static_cast<WPARAM>(item),
+                static_cast<LPARAM>(index));
+        }
+    }
+
+    if (!context.localOllamaServers.empty()) {
+        SendMessageW(combo, CB_SETCURSEL, 0, 0);
+    }
+}
+
+constexpr UINT kLocalOllamaScanCompletedMessage = WM_APP + 0x46;
+
+void startLocalOllamaNetworkScan(
+    HWND dialog,
+    SpeechServiceDialogContext& context) {
+
+    if (context.networkScanWorker.joinable()) {
+        context.networkScanWorker.request_stop();
+        context.networkScanWorker.join();
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(context.scanResultMutex);
+        context.networkScanSucceeded = false;
+        context.networkScanError.clear();
+        context.completedNetworkScan.clear();
+    }
+
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_SCAN_LOCAL), FALSE);
+    setDiscoveryStatus(
+        dialog,
+        context,
+        L"Scanning the current private Wi-Fi/Ethernet IPv4 segment for Ollama on port 11434. "
+        L"Only local-network addresses are checked; public internet addresses are never scanned.");
+
+    context.networkScanWorker = std::jthread(
+        [dialog, &context](std::stop_token stopToken) {
+            std::vector<speech::LocalOllamaService> discovered;
+            std::wstring error;
+            bool succeeded = false;
+            try {
+                succeeded = speech::scanLocalNetworkForOllama(
+                    discovered, stopToken, error);
+            } catch (...) {
+                error = L"The local Ollama scan failed unexpectedly.";
+            }
+
+            {
+                std::lock_guard<std::mutex> lock(context.scanResultMutex);
+                context.completedNetworkScan = std::move(discovered);
+                context.networkScanError = std::move(error);
+                context.networkScanSucceeded = succeeded;
+            }
+
+            if (!stopToken.stop_requested()) {
+                (void)PostMessageW(
+                    dialog,
+                    kLocalOllamaScanCompletedMessage,
+                    0,
+                    0);
+            }
+        });
+}
 
 void updateCredentialStatus(HWND dialog, const std::wstring& baseUrl) {
     std::wstring key;
@@ -217,16 +327,16 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
             dialog,
             IDC_SPEECH_SERVICE_BASE_URL,
             settings.baseUrl.empty()
-                ? L"http://127.0.0.1:8880/v1"
+                ? L"http://127.0.0.1:11434/v1"
                 : settings.baseUrl.c_str());
         SetDlgItemTextW(
             dialog,
             IDC_SPEECH_SERVICE_MODEL,
-            settings.model.empty() ? L"kokoro" : settings.model.c_str());
+            settings.model.c_str());
         SetDlgItemTextW(
             dialog,
             IDC_SPEECH_SERVICE_VOICE,
-            settings.voice.empty() ? L"bf_george" : settings.voice.c_str());
+            settings.voice.empty() ? L"default" : settings.voice.c_str());
         SetDlgItemTextW(
             dialog,
             IDC_SPEECH_SERVICE_INSTRUCTIONS,
@@ -244,11 +354,102 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
             speedText.c_str());
         SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_API_KEY, L"");
         CheckDlgButton(dialog, IDC_SPEECH_SERVICE_CLEAR_KEY, BST_UNCHECKED);
-        updateCredentialStatus(
-            dialog,
-            getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL));
+        const std::wstring initialBaseUrl =
+            getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL);
+        updateCredentialStatus(dialog, initialBaseUrl);
+        updateEndpointScopeStatus(dialog, initialBaseUrl);
+
+        // Lantern-style quick detection, restricted to this PC's loopback
+        // Ollama listener. Broader LAN discovery is always user-triggered.
+        speech::LocalOllamaService localOllama;
+        bool localOllamaFound = false;
+        std::wstring localOllamaError;
+        if (speech::detectLocalOllama(
+                localOllama, localOllamaFound, localOllamaError) &&
+            localOllamaFound) {
+            context->localOllamaServers.push_back(std::move(localOllama));
+            populateLocalOllamaServers(dialog, *context);
+            if (settings.baseUrl.empty()) {
+                const auto& detected = context->localOllamaServers.front();
+                SetDlgItemTextW(
+                    dialog, IDC_SPEECH_SERVICE_BASE_URL, detected.baseUrl.c_str());
+                updateCredentialStatus(dialog, detected.baseUrl);
+                updateEndpointScopeStatus(dialog, detected.baseUrl);
+            }
+            setDiscoveryStatus(
+                dialog, *context,
+                L"Ollama detected on this PC at http://127.0.0.1:11434. "
+                L"Loading installed models and checking which one supports speech.");
+            if (settings.baseUrl.empty()) {
+                (void)PostMessageW(
+                    dialog,
+                    WM_COMMAND,
+                    MAKEWPARAM(IDC_SPEECH_SERVICE_CHECK, BN_CLICKED),
+                    reinterpret_cast<LPARAM>(GetDlgItem(dialog, IDC_SPEECH_SERVICE_CHECK)));
+            }
+        } else if (settings.baseUrl.empty()) {
+            setDiscoveryStatus(
+                dialog, *context,
+                L"Ollama was not found on this PC. Start Ollama, scan the private network, or enter a service URL.");
+        }
         return TRUE;
     }
+
+    case kLocalOllamaScanCompletedMessage:
+        if (context != nullptr) {
+            if (context->networkScanWorker.joinable()) {
+                context->networkScanWorker.join();
+            }
+            std::vector<speech::LocalOllamaService> discovered;
+            std::wstring scanError;
+            bool scanSucceeded = false;
+            {
+                std::lock_guard<std::mutex> lock(context->scanResultMutex);
+                discovered = std::move(context->completedNetworkScan);
+                scanError = std::move(context->networkScanError);
+                scanSucceeded = context->networkScanSucceeded;
+            }
+            EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_SCAN_LOCAL), TRUE);
+            if (!scanSucceeded) {
+                setDiscoveryStatus(
+                    dialog, *context,
+                    scanError.empty()
+                        ? L"The local Ollama scan did not complete."
+                        : scanError);
+                return TRUE;
+            }
+
+            context->localOllamaServers = std::move(discovered);
+            populateLocalOllamaServers(dialog, *context);
+            if (context->localOllamaServers.empty()) {
+                setDiscoveryStatus(
+                    dialog, *context,
+                    L"No Ollama server was found on the scanned private IPv4 segment. "
+                    L"Confirm that Ollama is running and configured to listen on the LAN "
+                    L"(the default is usually loopback only).");
+            } else {
+                const auto& first = context->localOllamaServers.front();
+                SetDlgItemTextW(
+                    dialog, IDC_SPEECH_SERVICE_BASE_URL, first.baseUrl.c_str());
+                SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_MODEL, L"");
+                SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_VOICE, L"default");
+                updateEndpointScopeStatus(dialog, first.baseUrl);
+                updateCredentialStatus(dialog, first.baseUrl);
+                setDiscoveryStatus(
+                    dialog, *context,
+                    L"Found " + std::to_wstring(context->localOllamaServers.size()) +
+                    L" Ollama server(s) on the private network. Select another result "
+                    L"from the discovered-server list or check this service.");
+            }
+        }
+        return TRUE;
+
+    case WM_DESTROY:
+        if (context != nullptr && context->networkScanWorker.joinable()) {
+            context->networkScanWorker.request_stop();
+            context->networkScanWorker.join();
+        }
+        return FALSE;
 
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
@@ -260,6 +461,8 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 context->checkedBaseUrl.clear();
                 context->checkedModel.clear();
                 enableGenericSpeechControls(dialog);
+                updateEndpointScopeStatus(
+                    dialog, trim(getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL)));
             }
             if (HIWORD(wParam) == EN_KILLFOCUS) {
                 updateCredentialStatus(
@@ -293,6 +496,44 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 setDiscoveryStatus(
                     dialog, *context,
                     L"The selected model changed. Check the service again to refresh its speech capabilities.");
+            }
+            return FALSE;
+
+        case IDC_SPEECH_SERVICE_SCAN_LOCAL:
+            if (HIWORD(wParam) == BN_CLICKED && context != nullptr) {
+                startLocalOllamaNetworkScan(dialog, *context);
+                return TRUE;
+            }
+            return FALSE;
+
+        case IDC_SPEECH_SERVICE_LOCAL_SERVERS:
+            if (HIWORD(wParam) == CBN_SELCHANGE && context != nullptr) {
+                const HWND combo = GetDlgItem(dialog, IDC_SPEECH_SERVICE_LOCAL_SERVERS);
+                const LRESULT selection = SendMessageW(combo, CB_GETCURSEL, 0, 0);
+                if (selection != CB_ERR) {
+                    const LRESULT itemData = SendMessageW(
+                        combo, CB_GETITEMDATA, static_cast<WPARAM>(selection), 0);
+                    if (itemData >= 0 &&
+                        static_cast<std::size_t>(itemData) < context->localOllamaServers.size()) {
+                        const auto& service =
+                            context->localOllamaServers[static_cast<std::size_t>(itemData)];
+                        SetDlgItemTextW(
+                            dialog, IDC_SPEECH_SERVICE_BASE_URL, service.baseUrl.c_str());
+                        SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_MODEL, L"");
+                        SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_VOICE, L"default");
+                        updateEndpointScopeStatus(dialog, service.baseUrl);
+                        updateCredentialStatus(dialog, service.baseUrl);
+                        context->metadataChecked = false;
+                        context->speechSupportKnown = false;
+                        context->speechCapable = false;
+                        context->checkedBaseUrl.clear();
+                        context->checkedModel.clear();
+                        setDiscoveryStatus(
+                            dialog, *context,
+                            L"Local Ollama server selected. Check the service to load models and voices.");
+                    }
+                }
+                return TRUE;
             }
             return FALSE;
 
@@ -339,7 +580,52 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     return TRUE;
                 }
 
-                if (model.empty() && !modelIds.empty()) model = modelIds.front();
+                speech::OllamaSpeechCapabilities capabilities;
+                std::wstring capabilityError;
+                bool metadataLoaded = false;
+                speech::OpenAiCompatibleEndpoint resolvedEndpoint;
+                std::wstring resolvedEndpointError;
+                const bool isOllamaDefaultPort =
+                    speech::resolveOpenAiCompatibleEndpoint(
+                        baseUrl, resolvedEndpoint, resolvedEndpointError) &&
+                    resolvedEndpoint.port == 11434U;
+
+                if (model.empty() && !modelIds.empty() && isOllamaDefaultPort) {
+                    // Ollama may list chat and speech models together. Inspect
+                    // a bounded number of installed models and select the first
+                    // one whose /api/show metadata explicitly advertises speech.
+                    const std::size_t inspectCount =
+                        (std::min)(modelIds.size(), static_cast<std::size_t>(16U));
+                    for (std::size_t index = 0; index < inspectCount; ++index) {
+                        speech::OllamaSpeechCapabilities candidate;
+                        std::wstring candidateError;
+                        if (!speech::queryOllamaSpeechCapabilities(
+                                baseUrl, modelIds[index], discoveryKey,
+                                candidate, candidateError)) {
+                            if (capabilityError.empty()) capabilityError = candidateError;
+                            continue;
+                        }
+                        if (!metadataLoaded) {
+                            capabilities = candidate;
+                            model = modelIds[index];
+                            metadataLoaded = true;
+                        }
+                        if (candidate.speechSupportKnown && candidate.speechCapable) {
+                            capabilities = std::move(candidate);
+                            model = modelIds[index];
+                            capabilityError.clear();
+                            break;
+                        }
+                    }
+                    if (model.empty()) model = modelIds.front();
+                } else {
+                    if (model.empty() && !modelIds.empty()) model = modelIds.front();
+                    if (!model.empty()) {
+                        metadataLoaded = speech::queryOllamaSpeechCapabilities(
+                            baseUrl, model, discoveryKey, capabilities, capabilityError);
+                    }
+                }
+
                 populateEditableCombo(
                     dialog, IDC_SPEECH_SERVICE_MODEL, modelIds, model);
 
@@ -351,11 +637,6 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                             : L"The service responded and its model list was loaded. Select or enter a model.");
                     return TRUE;
                 }
-
-                speech::OllamaSpeechCapabilities capabilities;
-                std::wstring capabilityError;
-                const bool metadataLoaded = speech::queryOllamaSpeechCapabilities(
-                    baseUrl, model, discoveryKey, capabilities, capabilityError);
 
                 if (!metadataLoaded) {
                     const std::wstring status =
@@ -523,14 +804,34 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 }
             }
 
+            const auto endpointScope = proposed.enabled
+                ? speech::classifyOpenAiCompatibleBaseUrl(proposed.baseUrl)
+                : speech::OpenAiCompatibleNetworkScope::UnclassifiedHost;
+            if (proposed.enabled &&
+                endpointScope == speech::OpenAiCompatibleNetworkScope::PrivateNetwork) {
+                const int confirm = MessageBoxW(
+                    dialog,
+                    L"This address is on a private LAN/VPN, but it is not this PC. "
+                    L"Spokenloom will send the book text to that other device. "
+                    L"This does not mean the service is on the public internet, but "
+                    L"other devices that can reach the server may also be able to use it. "
+                    L"Continue with this private-network service?",
+                    L"Confirm private-network speech service",
+                    MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2);
+                if (confirm != IDYES) {
+                    SetFocus(GetDlgItem(dialog, IDC_SPEECH_SERVICE_BASE_URL));
+                    return TRUE;
+                }
+            }
+
             if (proposed.enabled &&
                 typedApiKey.empty() &&
                 clearKey &&
-                !isLoopback(endpoint.host)) {
+                !isLocalOrPrivateHost(endpoint.host)) {
                 showValidationError(
                     dialog,
                     IDC_SPEECH_SERVICE_API_KEY,
-                    L"Removing this key would leave the remote service enabled without authentication. "
+                    L"Removing this key would leave this public or unclassified service without authentication. "
                     L"Enter a replacement key, or disable the provider before removing its saved key.");
                 return TRUE;
             }
@@ -563,7 +864,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     return TRUE;
                 }
             } else if (proposed.enabled &&
-                       !isLoopback(endpoint.host)) {
+                       !isLocalOrPrivateHost(endpoint.host)) {
                 std::wstring existingKey;
                 std::wstring credentialError;
                 const bool loaded = loadSpeechApiKey(
@@ -575,8 +876,8 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 if (!loaded || !keyExists) {
                     const std::wstring credentialMessage = !credentialError.empty()
                         ? credentialError
-                        : L"A remote speech service needs an API key. "
-                          L"Enter one here, or use a loopback local service without a key.";
+                        : L"A public or unclassified speech service needs an API key. "
+                          L"A loopback or private LAN/VPN service can run without one.";
                     *context->error = credentialMessage;
                     showValidationError(
                         dialog,

@@ -669,7 +669,6 @@ bool scanLocalNetworkForOllama(
             for (std::uint32_t candidate = network + 1U;
                  candidate < broadcast && candidates.size() < 512U;
                  ++candidate) {
-                if (candidate == address) continue;
                 candidates.push_back(ipv4ToWideString(candidate));
             }
         }
@@ -709,7 +708,9 @@ bool scanLocalNetworkForOllama(
         });
     }
 
-    workers.clear(); // jthread destructors join all bounded probes.
+    for (auto& worker : workers) {
+        if (worker.joinable()) worker.join();
+    }
     if (stopToken.stop_requested()) {
         error = L"Local-network scan cancelled.";
         return false;
