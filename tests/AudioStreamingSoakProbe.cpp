@@ -323,7 +323,7 @@ int main() {
 
     EncoderSettings mp3Settings;
     mp3Settings.outputContainer = OutputContainer::Mp3;
-    mp3Settings.outputSampleRateHz = 48'000;
+    mp3Settings.outputSampleRateHz = 44'100;
     mp3Settings.outputChannels = ChannelLayout::Stereo;
     mp3Settings.targetBitrateBps = 320'000;
 
