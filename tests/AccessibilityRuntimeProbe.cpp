@@ -221,6 +221,276 @@ bool runMainDialogTemplateAccessibilityTest() {
     return passed;
 }
 
+bool inspectPasswordEdit(
+    IUIAutomation* automation,
+    HWND dialog,
+    int controlId,
+    const wchar_t* expectedName,
+    const char* description) {
+
+    HWND control = GetDlgItem(dialog, controlId);
+    if (control == nullptr) {
+        return check(false, description);
+    }
+
+    IUIAutomationElement* element = nullptr;
+    HRESULT result = automation->ElementFromHandle(control, &element);
+    BSTR name = nullptr;
+    CONTROLTYPEID controlType = 0;
+    BOOL keyboardFocusable = FALSE;
+    BOOL isPassword = FALSE;
+    if (SUCCEEDED(result) && element != nullptr) result = element->get_CurrentName(&name);
+    if (SUCCEEDED(result) && element != nullptr) result = element->get_CurrentControlType(&controlType);
+    if (SUCCEEDED(result) && element != nullptr) result = element->get_CurrentIsKeyboardFocusable(&keyboardFocusable);
+    if (SUCCEEDED(result) && element != nullptr) result = element->get_CurrentIsPassword(&isPassword);
+
+    const std::wstring actualName =
+        name == nullptr ? std::wstring{} :
+        std::wstring(name, SysStringLen(name));
+    const bool nativePasswordStyle =
+        (GetWindowLongPtrW(control, GWL_STYLE) & ES_PASSWORD) != 0;
+    const bool matches = SUCCEEDED(result) &&
+        actualName == expectedName &&
+        controlType == UIA_EditControlTypeId &&
+        keyboardFocusable &&
+        isPassword &&
+        nativePasswordStyle;
+
+    if (!matches) {
+        std::wcerr << L"  API-key UIA name: [" << actualName
+                   << L"], control type: " << controlType
+                   << L", focusable: " << (keyboardFocusable ? L"yes" : L"no")
+                   << L", UIA password: " << (isPassword ? L"yes" : L"no")
+                   << L", native ES_PASSWORD: "
+                   << (nativePasswordStyle ? L"yes" : L"no")
+                   << L", HRESULT: 0x" << std::hex
+                   << static_cast<unsigned long>(result) << std::dec << L"\n";
+    }
+
+    if (name != nullptr) SysFreeString(name);
+    if (element != nullptr) element->Release();
+    return check(matches, description);
+}
+
+bool checkDialogTabOrder(
+    HWND dialog,
+    const int* controlIds,
+    std::size_t count,
+    const char* description) {
+    if (controlIds == nullptr || count < 2U) {
+        return check(false, description);
+    }
+
+    bool matches = true;
+    for (std::size_t index = 0; index < count; ++index) {
+        const HWND current = GetDlgItem(dialog, controlIds[index]);
+        const HWND expectedNext = GetDlgItem(
+            dialog, controlIds[(index + 1U) % count]);
+        if (current == nullptr || expectedNext == nullptr ||
+            GetNextDlgTabItem(dialog, current, FALSE) != expectedNext) {
+            matches = false;
+            break;
+        }
+    }
+    return check(matches, description);
+}
+
+bool runOptionsDialogTemplateAccessibilityTest() {
+    HWND owner = CreateWindowExW(
+        0, L"STATIC", L"Spokenloom Options dialog probe",
+        WS_OVERLAPPED, 0, 0, 460, 430,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (owner == nullptr) {
+        return check(false, "Create the Options dialog test owner.");
+    }
+
+    HWND dialog = CreateDialogParamW(
+        GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_OPTIONS),
+        owner, mainDialogTemplateProcedure, 0);
+    if (dialog == nullptr) {
+        DestroyWindow(owner);
+        return check(false, "Create the real Spokenloom Options dialog resource.");
+    }
+
+    ShowWindow(owner, SW_SHOWNOACTIVATE);
+    ShowWindow(dialog, SW_SHOW);
+    UpdateWindow(dialog);
+
+    IUIAutomation* automation = nullptr;
+    HRESULT result = CoCreateInstance(
+        CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&automation));
+    if (FAILED(result) || automation == nullptr) {
+        DestroyWindow(dialog);
+        DestroyWindow(owner);
+        return check(false, "Create UI Automation for the real Options dialog.");
+    }
+
+    bool passed = true;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_OUTPUT_FORMAT,
+        L"Output format:", UIA_ComboBoxControlTypeId, TRUE,
+        "Options dialog: Output format is named and exposed as a keyboard-focusable combo box.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_OUTPUT_CHANNELS,
+        L"Output channels:", UIA_ComboBoxControlTypeId, TRUE,
+        "Options dialog: Output channels is named and exposed as a keyboard-focusable combo box.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_OUTPUT_SAMPLE_RATE,
+        L"Output sample rate (Hz):", UIA_EditControlTypeId, TRUE,
+        "Options dialog: sample-rate field has its label and edit role.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_OUTPUT_BITRATE,
+        L"Target bitrate (bps):", UIA_EditControlTypeId, TRUE,
+        "Options dialog: bitrate field has its label and edit role.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SAPI_RATE_SLIDER,
+        L"SAPI speaking rate:", UIA_SliderControlTypeId, TRUE,
+        "Options dialog: SAPI speaking-rate trackbar has a name and slider role.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_DEFAULT_OUTPUT_DIRECTORY,
+        L"Default output folder:", UIA_EditControlTypeId, TRUE,
+        "Options dialog: default output folder has its label and edit role.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_BROWSE_OUTPUT_DIRECTORY,
+        L"Browse...", UIA_ButtonControlTypeId, TRUE,
+        "Options dialog: Browse output folder is a named button.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SHOW_TEXT_EDITOR,
+        L"Show the editable text area on the main window",
+        UIA_CheckBoxControlTypeId, TRUE,
+        "Options dialog: Show editable text area is an accessible checkbox.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDOK,
+        L"OK", UIA_ButtonControlTypeId, TRUE,
+        "Options dialog: OK is an accessible button.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDCANCEL,
+        L"Cancel", UIA_ButtonControlTypeId, TRUE,
+        "Options dialog: Cancel is an accessible button.") && passed;
+
+    const int tabOrder[] = {
+        IDC_OUTPUT_FORMAT, IDC_OUTPUT_CHANNELS,
+        IDC_OUTPUT_SAMPLE_RATE, IDC_OUTPUT_BITRATE,
+        IDC_SAPI_RATE_SLIDER, IDC_DEFAULT_OUTPUT_DIRECTORY,
+        IDC_BROWSE_OUTPUT_DIRECTORY, IDC_SHOW_TEXT_EDITOR,
+        IDOK, IDCANCEL
+    };
+    passed = checkDialogTabOrder(
+        dialog, tabOrder, std::size(tabOrder),
+        "Options dialog: Tab moves through format, channels, rate, bitrate, SAPI speed, folder, Browse, editor checkbox, OK and Cancel.") && passed;
+
+    automation->Release();
+    DestroyWindow(dialog);
+    DestroyWindow(owner);
+    return passed;
+}
+
+bool runSpeechServiceDialogTemplateAccessibilityTest() {
+    HWND owner = CreateWindowExW(
+        0, L"STATIC", L"Spokenloom Speech Service dialog probe",
+        WS_OVERLAPPED, 0, 0, 560, 520,
+        nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+    if (owner == nullptr) {
+        return check(false, "Create the Speech Service dialog test owner.");
+    }
+
+    HWND dialog = CreateDialogParamW(
+        GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDD_SPEECH_SERVICE),
+        owner, mainDialogTemplateProcedure, 0);
+    if (dialog == nullptr) {
+        DestroyWindow(owner);
+        return check(false, "Create the real Spokenloom Speech Service dialog resource.");
+    }
+
+    ShowWindow(owner, SW_SHOWNOACTIVATE);
+    ShowWindow(dialog, SW_SHOW);
+    UpdateWindow(dialog);
+
+    IUIAutomation* automation = nullptr;
+    HRESULT result = CoCreateInstance(
+        CLSID_CUIAutomation, nullptr, CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&automation));
+    if (FAILED(result) || automation == nullptr) {
+        DestroyWindow(dialog);
+        DestroyWindow(owner);
+        return check(false, "Create UI Automation for the Speech Service dialog.");
+    }
+
+    bool passed = true;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_ENABLED,
+        L"Enable this speech provider", UIA_CheckBoxControlTypeId, TRUE,
+        "Speech Service dialog: provider enable switch is an accessible checkbox.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_BASE_URL,
+        L"Base URL:", UIA_EditControlTypeId, TRUE,
+        "Speech Service dialog: Base URL has its label and edit role.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_CHECK,
+        L"Check service / load models", UIA_ButtonControlTypeId, TRUE,
+        "Speech Service dialog: Check service / load models is a named button.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_MODEL,
+        L"Model:", UIA_ComboBoxControlTypeId, TRUE,
+        "Speech Service dialog: Model field has its label and combo-box role.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_VOICE,
+        L"Voice:", UIA_ComboBoxControlTypeId, TRUE,
+        "Speech Service dialog: Voice field has its label and combo-box role.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_INSTRUCTIONS,
+        L"Instructions:", UIA_EditControlTypeId, TRUE,
+        "Speech Service dialog: Instructions is a named edit control.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_SEND_SPEED,
+        L"Send optional speed parameter", UIA_CheckBoxControlTypeId, TRUE,
+        "Speech Service dialog: Send optional speed parameter is an accessible checkbox.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_SPEED,
+        L"Speed (0.25 to 4.0):", UIA_EditControlTypeId, TRUE,
+        "Speech Service dialog: speed value field has its label and edit role.") && passed;
+    passed = inspectPasswordEdit(
+        automation, dialog, IDC_SPEECH_SERVICE_API_KEY,
+        L"API key:",
+        "Speech Service dialog: API key is keyboard accessible and identified as a password by UIA and ES_PASSWORD.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_CLEAR_KEY,
+        L"Remove the saved key for this endpoint",
+        UIA_CheckBoxControlTypeId, TRUE,
+        "Speech Service dialog: Remove saved key is an accessible checkbox.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_DISCOVERY_STATUS,
+        L"Service status: model discovery and speech capability results appear here.",
+        UIA_TextControlTypeId, FALSE,
+        "Speech Service dialog: service discovery status is readable UIA text.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDOK,
+        L"Save", UIA_ButtonControlTypeId, TRUE,
+        "Speech Service dialog: Save is an accessible button.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDCANCEL,
+        L"Cancel", UIA_ButtonControlTypeId, TRUE,
+        "Speech Service dialog: Cancel is an accessible button.") && passed;
+
+    const int tabOrder[] = {
+        IDC_SPEECH_SERVICE_ENABLED, IDC_SPEECH_SERVICE_BASE_URL,
+        IDC_SPEECH_SERVICE_CHECK, IDC_SPEECH_SERVICE_MODEL,
+        IDC_SPEECH_SERVICE_VOICE, IDC_SPEECH_SERVICE_INSTRUCTIONS,
+        IDC_SPEECH_SERVICE_SEND_SPEED, IDC_SPEECH_SERVICE_SPEED,
+        IDC_SPEECH_SERVICE_API_KEY, IDC_SPEECH_SERVICE_CLEAR_KEY,
+        IDOK, IDCANCEL
+    };
+    passed = checkDialogTabOrder(
+        dialog, tabOrder, std::size(tabOrder),
+        "Speech Service dialog: Tab moves through provider, URL, check, model, voice, instructions, speed, key, remove-key, Save and Cancel.") && passed;
+
+    automation->Release();
+    DestroyWindow(dialog);
+    DestroyWindow(owner);
+    return passed;
+}
+
 HRESULT rejectPropertyServices(
     IAccPropServices** services) noexcept {
     if (services != nullptr) {
@@ -373,7 +643,7 @@ int main() {
 
     INITCOMMONCONTROLSEX commonControls{};
     commonControls.dwSize = sizeof(commonControls);
-    commonControls.dwICC = ICC_PROGRESS_CLASS;
+    commonControls.dwICC = ICC_PROGRESS_CLASS | ICC_BAR_CLASSES;
     InitCommonControlsEx(&commonControls);
     ShowWindow(parent, SW_SHOWNOACTIVATE);
     UpdateWindow(parent);
@@ -440,6 +710,8 @@ int main() {
 
     bool passed = true;
     passed = runMainDialogTemplateAccessibilityTest() && passed;
+    passed = runOptionsDialogTemplateAccessibilityTest() && passed;
+    passed = runSpeechServiceDialogTemplateAccessibilityTest() && passed;
     spokenloom::app::LiveRegionAnnouncer announcer;
     passed = check(
         announcer.attach(status) && announcer.enabled(),
