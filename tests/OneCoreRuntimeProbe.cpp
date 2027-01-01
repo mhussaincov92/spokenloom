@@ -59,8 +59,11 @@ private:
 } // namespace
 
 int main() {
+    std::cerr.setf(std::ios::unitbuf);
+    std::cerr << "[OneCoreProbe] starting\n";
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
+        std::cerr << "[OneCoreProbe] discovery apartment ready\n";
     } catch (const winrt::hresult_error& exception) {
         std::cerr << "FAIL: could not initialise WinRT: "
                   << std::hex << static_cast<unsigned long>(exception.code())
@@ -69,8 +72,11 @@ int main() {
     }
 
     std::wstring discoveryError;
+    std::cerr << "[OneCoreProbe] enumerating voices\n";
     auto voices = spokenloom::speech::enumerateOneCoreVoices(discoveryError);
+    std::cerr << "[OneCoreProbe] enumeration returned " << voices.size() << " voices\n";
     winrt::uninit_apartment();
+    std::cerr << "[OneCoreProbe] discovery apartment released\n";
 
     if (voices.empty()) {
         if (!discoveryError.empty()) {
@@ -83,7 +89,10 @@ int main() {
     }
 
     const auto selectedVoice = voices.front();
+    std::cerr << "[OneCoreProbe] selected: " << selectedVoice.displayName.size()
+              << " display-name characters; id length " << selectedVoice.id.size() << "\n";
     spokenloom::speech::WindowsOneCoreSpeechProvider provider(selectedVoice);
+    std::cerr << "[OneCoreProbe] provider constructed\n";
 
     spokenloom::speech::SpeechRequest request;
     request.outputFormat.sampleRateHz = 24'000;
@@ -96,6 +105,7 @@ int main() {
     constexpr std::wstring_view testText =
         L"Spokenloom OneCore speech synthesis test. One, two, three.";
 
+    std::cerr << "[OneCoreProbe] starting provider.generate\n";
     if (!provider.generate(
             testText,
             request,
@@ -106,6 +116,7 @@ int main() {
                   << error << "\n";
         return 1;
     }
+    std::cerr << "[OneCoreProbe] provider.generate returned successfully\n";
 
     if (!sink.hasFormat() ||
         sink.format().sampleRateHz != 24'000 ||
