@@ -13,6 +13,7 @@
 #include <cstring>
 #include <iostream>
 #include <limits>
+#include <mutex>
 #include <string>
 #include <thread>
 #include <vector>
@@ -239,6 +240,157 @@ private:
     std::string requestPath_;
 };
 
+class FakeDiscoveryServer final {
+public:
+    FakeDiscoveryServer(std::string modelsResponse, std::string showResponse)
+        : modelsResponse_(std::move(modelsResponse)),
+          showResponse_(std::move(showResponse)) {
+
+        listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
+        if (listener_ == INVALID_SOCKET) return;
+
+        sockaddr_in address{};
+        address.sin_family = AF_INET;
+        address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        address.sin_port = 0;
+        if (bind(listener_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 ||
+            listen(listener_, 2) != 0) {
+            closesocket(listener_);
+            listener_ = INVALID_SOCKET;
+            return;
+        }
+
+        int addressLength = sizeof(address);
+        if (getsockname(listener_, reinterpret_cast<sockaddr*>(&address), &addressLength) != 0) {
+            closesocket(listener_);
+            listener_ = INVALID_SOCKET;
+            return;
+        }
+
+        port_ = ntohs(address.sin_port);
+        worker_ = std::thread([this]() { serveTwoRequests(); });
+    }
+
+    ~FakeDiscoveryServer() {
+        if (listener_ != INVALID_SOCKET) {
+            shutdown(listener_, SD_BOTH);
+            closesocket(listener_);
+            listener_ = INVALID_SOCKET;
+        }
+        if (worker_.joinable()) worker_.join();
+    }
+
+    FakeDiscoveryServer(const FakeDiscoveryServer&) = delete;
+    FakeDiscoveryServer& operator=(const FakeDiscoveryServer&) = delete;
+
+    [[nodiscard]] bool valid() const noexcept {
+        return listener_ != INVALID_SOCKET && port_ != 0U;
+    }
+    [[nodiscard]] unsigned short port() const noexcept { return port_; }
+
+    [[nodiscard]] std::vector<std::string> requestPaths() const {
+        std::lock_guard lock(mutex_);
+        return requestPaths_;
+    }
+
+    [[nodiscard]] std::vector<std::string> requestBodies() const {
+        std::lock_guard lock(mutex_);
+        return requestBodies_;
+    }
+
+private:
+    void serveTwoRequests() {
+        for (int requestIndex = 0; requestIndex < 2; ++requestIndex) {
+            SOCKET client = accept(listener_, nullptr, nullptr);
+            if (client == INVALID_SOCKET) return;
+
+            std::string bytes;
+            bytes.reserve(4096U);
+            std::size_t headerEnd = std::string::npos;
+            std::size_t contentLength = 0U;
+            char buffer[4096];
+
+            while (headerEnd == std::string::npos) {
+                const int count = recv(client, buffer, sizeof(buffer), 0);
+                if (count <= 0) {
+                    closesocket(client);
+                    return;
+                }
+                bytes.append(buffer, static_cast<std::size_t>(count));
+                headerEnd = bytes.find("\r\n\r\n");
+            }
+
+            const std::string headers = bytes.substr(0U, headerEnd);
+            const std::size_t firstSpace = headers.find(' ');
+            const std::size_t secondSpace =
+                firstSpace == std::string::npos
+                    ? std::string::npos
+                    : headers.find(' ', firstSpace + 1U);
+            std::string requestPath;
+            if (firstSpace != std::string::npos &&
+                secondSpace != std::string::npos) {
+                requestPath = headers.substr(
+                    firstSpace + 1U,
+                    secondSpace - firstSpace - 1U);
+            }
+
+            std::string lowercaseHeaders = headers;
+            std::transform(
+                lowercaseHeaders.begin(),
+                lowercaseHeaders.end(),
+                lowercaseHeaders.begin(),
+                [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+            const std::size_t lengthAt = lowercaseHeaders.find("content-length:");
+            if (lengthAt != std::string::npos) {
+                const std::size_t valueStart = lengthAt + 15U;
+                const std::size_t lineEnd = lowercaseHeaders.find("\r\n", valueStart);
+                contentLength = static_cast<std::size_t>(std::stoull(
+                    lowercaseHeaders.substr(valueStart, lineEnd - valueStart)));
+            }
+
+            const std::size_t bodyStart = headerEnd + 4U;
+            while (bytes.size() - bodyStart < contentLength) {
+                const int count = recv(client, buffer, sizeof(buffer), 0);
+                if (count <= 0) {
+                    closesocket(client);
+                    return;
+                }
+                bytes.append(buffer, static_cast<std::size_t>(count));
+            }
+            const std::string requestBody = bytes.substr(bodyStart, contentLength);
+
+            {
+                std::lock_guard lock(mutex_);
+                requestPaths_.push_back(requestPath);
+                requestBodies_.push_back(requestBody);
+            }
+
+            const std::string& responseBody =
+                requestPath == "/v1/models" ? modelsResponse_ : showResponse_;
+            const std::string responseHeaders =
+                "HTTP/1.1 200 OK\r\n"
+                "Content-Type: application/json\r\n" +
+                std::string("Content-Length: ") +
+                std::to_string(responseBody.size()) +
+                "\r\nConnection: close\r\n\r\n";
+
+            (void)sendAll(client, responseHeaders.data(), responseHeaders.size());
+            (void)sendAll(client, responseBody.data(), responseBody.size());
+            shutdown(client, SD_BOTH);
+            closesocket(client);
+        }
+    }
+
+    SOCKET listener_{INVALID_SOCKET};
+    unsigned short port_{0};
+    std::string modelsResponse_;
+    std::string showResponse_;
+    std::thread worker_;
+    mutable std::mutex mutex_;
+    std::vector<std::string> requestPaths_;
+    std::vector<std::string> requestBodies_;
+};
+
 class CollectingPcmSink final : public spokenloom::speech::IAudioStreamSink {
 public:
     bool onAudioFormat(const spokenloom::audio::AudioFormat& format) override {
@@ -261,6 +413,57 @@ bool runOpenAiCompatibleRuntimeTests() {
     if (WSAStartup(MAKEWORD(2, 2), &winsock) != 0) return false;
 
     bool passed = true;
+    {
+        FakeDiscoveryServer server(
+            R"json({"object":"list","data":[{"id":"phonon"},{"id":"gemma4:e2b"}]})json",
+            R"json({"capabilities":["completion","speech"],"voices":["default","Zoey","Freya"]})json");
+        passed = check(
+            server.valid(),
+            "Create a local fake model-discovery endpoint.") && passed;
+
+        if (server.valid()) {
+            const std::wstring baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            std::vector<std::wstring> models;
+            std::wstring discoveryError;
+            const bool listed = spokenloom::speech::discoverOpenAiCompatibleModels(
+                baseUrl, L"", models, discoveryError);
+            passed = check(
+                listed && models.size() == 2U &&
+                    models[0] == L"phonon" && models[1] == L"gemma4:e2b",
+                "The live discovery client retrieves model identifiers from GET /v1/models.") && passed;
+
+            spokenloom::speech::OllamaSpeechCapabilities capabilities;
+            const bool inspected = spokenloom::speech::queryOllamaSpeechCapabilities(
+                baseUrl, L"phonon", L"", capabilities, discoveryError);
+            passed = check(
+                inspected && capabilities.speechSupportKnown &&
+                    capabilities.speechCapable &&
+                    capabilities.voices.size() == 3U,
+                "The live discovery client reads Ollama speech capability and voices from POST /api/show.") && passed;
+
+            const auto paths = server.requestPaths();
+            const auto bodies = server.requestBodies();
+            passed = check(
+                paths.size() == 2U &&
+                    paths[0] == "/v1/models" &&
+                    paths[1] == "/api/show" &&
+                    bodies.size() == 2U &&
+                    bodies[1].find(R"json("model":"phonon")json") != std::string::npos,
+                "Model discovery uses the expected routes and sends the selected model to Ollama.") && passed;
+        }
+    }
+
+    {
+        std::vector<std::wstring> models;
+        std::wstring discoveryError;
+        passed = check(
+            !spokenloom::speech::discoverOpenAiCompatibleModels(
+                L"http://speech.example.com/v1", L"", models, discoveryError) &&
+                !discoveryError.empty(),
+            "Plain HTTP discovery to a non-loopback host is refused before connecting.") && passed;
+    }
+
     {
         FakeSpeechServer server;
         passed = check(

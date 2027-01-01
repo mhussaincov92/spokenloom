@@ -298,7 +298,6 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     return TRUE;
                 }
 
-                const std::wstring previousModel = model;
                 if (model.empty() && !modelIds.empty()) model = modelIds.front();
                 populateEditableCombo(
                     dialog, IDC_SPEECH_SERVICE_MODEL, modelIds, model);
