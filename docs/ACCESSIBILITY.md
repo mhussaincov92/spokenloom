@@ -73,4 +73,4 @@ The Windows accessibility runtime test now instantiates the same `IDD_MAIN_CONTE
 
 ### Options and Speech Service dialog UIA tests
 
-The runtime probe now also instantiates the real Options and Speech Service dialog resources. It checks control names and roles, keyboard Tab sequences, and that the API-key editor is identified as a password by both UI Automation and the native `ES_PASSWORD` style. These new assertions await Windows validation. They do not save preferences, enter a credential, or contact a speech service. Manual NVDA review is still required.
+Run #163 passed the runtime probe for the real Options and Speech Service dialog resources on Windows Server 2022 and `windows-latest`. Control names/roles and keyboard Tab sequences passed, and the API-key editor is identified as a password by both UI Automation and native `ES_PASSWORD` style. The test does not save preferences, enter a credential or contact a speech service. Manual NVDA review is still required.

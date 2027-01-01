@@ -77,7 +77,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - [x] Independently decode the three generated MP3 variants (48 kHz mono, 44.1 kHz stereo, 32 kHz mono) through the Windows Media Foundation Source Reader. Validate 16-bit PCM subtype/bit depth, sample rate, channel count, plausible duration, end-of-stream and non-silent content (run #155 on both Windows runners).
 - [ ] Independently decode/inspect Ogg Opus with a separate decoder/player and confirm failed or cancelled outputs are removed or clearly marked incomplete.
 - [x] Validate the real-main-dialog accessibility probe on both Windows runners: UIA names/roles/focusability, visible Tab order, hidden-editor Tab skipping, and progress-bar name stability when percentage changes (run #161). The test instantiates the production dialog resource without launching the full app.
-- [ ] Validate the Options and Speech Service dialog UIA/Tab-order checks on both Windows runners, including UIA and native password masking for the API-key editor.
+- [x] Validate the production Options and Speech Service dialog UIA names/roles and Tab sequences on both Windows runners. The API-key editor is identified as a password by both UIA `IsPassword` and native `ES_PASSWORD` style (run #163).
 - [ ] Perform the manual NVDA review in `docs/ACCESSIBILITY.md`; automated UIA checks do not validate speech output or the screen-reader user's experience.
 
 ### 3. Speech-provider failure tests
@@ -102,10 +102,11 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ## Current validation status
 
-**Latest full Windows battery — passed (2027-01-01, run [53146610336](https://github.com/mhussaincov92/spokenloom/actions/runs/53146610336)):**
+**Latest full Windows battery — passed (2027-01-01, run [53148643069](https://github.com/mhussaincov92/spokenloom/actions/runs/53148643069)):**
 
 - Windows Server 2022 and `windows-latest`: configuration and full application/probe build passed.
-- Full CTest inventory: **15/15 passed on each runner**, including the real main-dialog UIA test, MP3 Source Reader decode and deterministic live-region fallback.
+- Full CTest inventory: **15/15 passed on each runner**, including the main, Options and Speech Service dialog UIA checks, MP3 Source Reader decode and deterministic live-region fallback.
+- The Options and Speech Service dialog control names/roles and full Tab sequences passed; the API-key editor reported UIA `IsPassword = true` and used native `ES_PASSWORD` style on both runners.
 - `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners.
 - The importer accepted exactly 50,000 ZIP entries, rejected 50,001, and rejected an XML entry declared as 128 MiB + 1 byte before extraction; all checks passed in the normal mutation run and all three repeats.
 - The real `IDD_MAIN_CONTENT` dialog exposed the expected names and roles for the voice selector, editor, Create/Cancel buttons, progress label/bar, percentage and status text. The test confirmed the progress bar retained “Conversion progress:” when percentage text changed to 75%.
@@ -116,7 +117,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 The deterministic live-region fallback injects `CO_E_NOTINITIALIZED` at property-service activation and verifies the real MSAA `EVENT_OBJECT_NAMECHANGE` event. It passed on both runners in runs #148, #154, #155 and #161.
 
-The new Options and Speech Service dialog tests have since been added to the feature branch but have **not** yet been validated. They inspect UIA names/roles and keyboard Tab sequences; the API-key field must be reported as a password by both UIA and native window style. They do not save settings or contact a service.
+Run #163 validated the production Options and Speech Service dialogs on both Windows runners. The API-key editor is marked as a password by UIA and the native window style. The tests only instantiate dialog templates; they do not save settings, enter real credentials or contact a service.
 
 The validation used a temporary draft PR and disposable validation branches; it was not merged into `main`. The workflow uploads no artifacts. Results certify the tested Windows x64 runners only. They do not certify native ARM64 behaviour, playback in every common player, hands-on NVDA operation, or the user's actual local speech service.
 
