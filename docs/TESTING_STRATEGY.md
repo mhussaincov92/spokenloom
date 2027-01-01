@@ -66,7 +66,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ### 2. Audio and streaming soak tests
 
-- [x] Feed 15 minutes of generated stereo PCM through each production encoder using irregular block sizes and only one reusable in-memory input buffer.
+- [x] Feed 15 minutes of generated stereo PCM through each production encoder using irregular block sizes and only one reusable in-memory input buffer. The CTest timeout is 45 minutes because the MP3 and Opus phases run sequentially.
 - [x] Measure process private-memory growth from before encoder startup and enforce a 64 MiB ceiling, below the full 15-minute PCM input size for both test formats.
 - [x] Reject an incomplete stereo frame, then continue streaming through the same encoder successfully.
 - [x] Abort each encoder after writing data and confirm its incomplete file is removed.
