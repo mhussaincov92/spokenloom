@@ -856,11 +856,39 @@ Café.)input";
             endpoint.requestFlags == 0,
         "Plain HTTP is accepted for a loopback-only local service.") && passed;
 
+    settings.baseUrl = L"http://192.168.1.42:11434/v1";
+    passed = check(
+        resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
+            endpoint.host == L"192.168.1.42" &&
+            endpoint.requestFlags == 0,
+        "Plain HTTP is accepted for an explicitly private LAN address.") && passed;
+
+    settings.baseUrl = L"http://10.0.0.8:11434/v1";
+    passed = check(
+        resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error),
+        "Plain HTTP is accepted for private 10/8 addresses.") && passed;
+
     settings.baseUrl = L"http://speech.example.com/v1";
     passed = check(
         !resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
             !error.empty(),
-        "Plain HTTP to a remote host is refused.") && passed;
+        "Plain HTTP to an unclassified hostname is refused as a remote endpoint.") && passed;
+
+    settings.baseUrl = L"http://8.8.8.8:11434/v1";
+    passed = check(
+        !resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error),
+        "Plain HTTP to a public IP address is refused.") && passed;
+
+    passed = check(
+        classifyOpenAiCompatibleHost(L"localhost") == OpenAiCompatibleNetworkScope::Loopback &&
+            classifyOpenAiCompatibleHost(L"127.4.5.6") == OpenAiCompatibleNetworkScope::Loopback &&
+            classifyOpenAiCompatibleHost(L"192.168.1.42") == OpenAiCompatibleNetworkScope::PrivateNetwork &&
+            classifyOpenAiCompatibleHost(L"172.31.255.254") == OpenAiCompatibleNetworkScope::PrivateNetwork &&
+            classifyOpenAiCompatibleHost(L"172.32.0.1") == OpenAiCompatibleNetworkScope::PublicNetwork &&
+            classifyOpenAiCompatibleHost(L"fc00::1") == OpenAiCompatibleNetworkScope::PrivateNetwork &&
+            classifyOpenAiCompatibleHost(L"8.8.8.8") == OpenAiCompatibleNetworkScope::PublicNetwork &&
+            classifyOpenAiCompatibleHost(L"tts.example.com") == OpenAiCompatibleNetworkScope::UnclassifiedHost,
+        "Loopback, private LAN, public IP and unresolved hostname scopes are distinguished.") && passed;
 
     settings.baseUrl = L"https://api.example.com/v1?token=leak";
     passed = check(

@@ -7,6 +7,20 @@
 
 namespace spokenloom::speech {
 
+enum class OpenAiCompatibleNetworkScope {
+    Loopback,
+    PrivateNetwork,
+    PublicNetwork,
+    UnclassifiedHost
+};
+
+[[nodiscard]] OpenAiCompatibleNetworkScope classifyOpenAiCompatibleHost(
+    std::wstring_view host) noexcept;
+[[nodiscard]] OpenAiCompatibleNetworkScope classifyOpenAiCompatibleBaseUrl(
+    const std::wstring& baseUrl) noexcept;
+[[nodiscard]] bool isLocalOpenAiCompatibleScope(
+    OpenAiCompatibleNetworkScope scope) noexcept;
+
 struct OpenAiCompatibleEndpoint {
     std::wstring host;
     std::wstring path;

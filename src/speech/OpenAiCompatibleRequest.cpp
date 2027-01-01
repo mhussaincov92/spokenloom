@@ -1,5 +1,7 @@
 #include "OpenAiCompatibleRequest.h"
 
+#include <winsock2.h>
+#include <ws2tcpip.h>
 #include <windows.h>
 #include <winhttp.h>
 
@@ -34,11 +36,12 @@ std::wstring lowercase(std::wstring value) {
     return value;
 }
 
-bool isLoopbackHost(const std::wstring& host) {
-    const std::wstring normal = lowercase(host);
-    return normal == L"localhost" ||
-        normal == L"127.0.0.1" ||
-        normal == L"::1";
+bool ensureWinsockForAddressParsing() noexcept {
+    static const bool ready = []() noexcept {
+        WSADATA data{};
+        return WSAStartup(MAKEWORD(2, 2), &data) == 0;
+    }();
+    return ready;
 }
 
 bool toUtf8(std::wstring_view value, std::string& output) {
@@ -138,6 +141,104 @@ bool formatSpeed(double speed, std::string& output) {
 
 } // namespace
 
+OpenAiCompatibleNetworkScope classifyOpenAiCompatibleHost(
+    std::wstring_view rawHost) noexcept {
+
+    try {
+        std::wstring host(rawHost);
+        host = lowercase(std::move(host));
+        while (!host.empty() && host.back() == L'.') host.pop_back();
+
+        if (host == L"localhost" ||
+            (host.size() > 10U &&
+             host.compare(host.size() - 10U, 10U, L".localhost") == 0)) {
+            return OpenAiCompatibleNetworkScope::Loopback;
+        }
+        if (host.size() > 6U &&
+            host.compare(host.size() - 6U, 6U, L".local") == 0) {
+            return OpenAiCompatibleNetworkScope::PrivateNetwork;
+        }
+
+        if (!ensureWinsockForAddressParsing()) {
+            return OpenAiCompatibleNetworkScope::UnclassifiedHost;
+        }
+
+        IN_ADDR ipv4{};
+        if (InetPtonW(AF_INET, host.c_str(), &ipv4) == 1) {
+            const auto address = ntohl(ipv4.S_un.S_addr);
+            const unsigned int a = (address >> 24U) & 0xFFU;
+            const unsigned int b = (address >> 16U) & 0xFFU;
+            if (a == 127U) return OpenAiCompatibleNetworkScope::Loopback;
+            if (a == 10U ||
+                (a == 172U && b >= 16U && b <= 31U) ||
+                (a == 192U && b == 168U) ||
+                (a == 169U && b == 254U)) {
+                return OpenAiCompatibleNetworkScope::PrivateNetwork;
+            }
+            return OpenAiCompatibleNetworkScope::PublicNetwork;
+        }
+
+        IN6_ADDR ipv6{};
+        if (InetPtonW(AF_INET6, host.c_str(), &ipv6) == 1) {
+            if (IN6_IS_ADDR_LOOPBACK(&ipv6)) {
+                return OpenAiCompatibleNetworkScope::Loopback;
+            }
+            if (IN6_IS_ADDR_LINKLOCAL(&ipv6) ||
+                (ipv6.u.Byte[0] & 0xFEU) == 0xFCU) {
+                return OpenAiCompatibleNetworkScope::PrivateNetwork;
+            }
+            if (IN6_IS_ADDR_V4MAPPED(&ipv6)) {
+                const unsigned int a = ipv6.u.Byte[12];
+                const unsigned int b = ipv6.u.Byte[13];
+                if (a == 127U) return OpenAiCompatibleNetworkScope::Loopback;
+                if (a == 10U ||
+                    (a == 172U && b >= 16U && b <= 31U) ||
+                    (a == 192U && b == 168U) ||
+                    (a == 169U && b == 254U)) {
+                    return OpenAiCompatibleNetworkScope::PrivateNetwork;
+                }
+                return OpenAiCompatibleNetworkScope::PublicNetwork;
+            }
+            return OpenAiCompatibleNetworkScope::PublicNetwork;
+        }
+
+        return OpenAiCompatibleNetworkScope::UnclassifiedHost;
+    } catch (...) {
+        return OpenAiCompatibleNetworkScope::UnclassifiedHost;
+    }
+}
+
+OpenAiCompatibleNetworkScope classifyOpenAiCompatibleBaseUrl(
+    const std::wstring& baseUrl) noexcept {
+
+    if (baseUrl.empty() ||
+        baseUrl.size() > static_cast<std::size_t>((std::numeric_limits<DWORD>::max)())) {
+        return OpenAiCompatibleNetworkScope::UnclassifiedHost;
+    }
+
+    URL_COMPONENTS components{};
+    components.dwStructSize = sizeof(components);
+    components.dwHostNameLength = static_cast<DWORD>(-1);
+    if (!WinHttpCrackUrl(
+            baseUrl.c_str(),
+            static_cast<DWORD>(baseUrl.size()),
+            0,
+            &components) ||
+        components.dwHostNameLength == 0U ||
+        components.lpszHostName == nullptr) {
+        return OpenAiCompatibleNetworkScope::UnclassifiedHost;
+    }
+
+    return classifyOpenAiCompatibleHost(std::wstring_view(
+        components.lpszHostName, components.dwHostNameLength));
+}
+
+bool isLocalOpenAiCompatibleScope(
+    OpenAiCompatibleNetworkScope scope) noexcept {
+    return scope == OpenAiCompatibleNetworkScope::Loopback ||
+        scope == OpenAiCompatibleNetworkScope::PrivateNetwork;
+}
+
 bool resolveOpenAiCompatibleEndpoint(
     const std::wstring& rawBaseUrl,
     OpenAiCompatibleEndpoint& endpoint,
@@ -188,10 +289,13 @@ bool resolveOpenAiCompatibleEndpoint(
         components.lpszHostName,
         components.dwHostNameLength);
 
-    if (!secure && (!plainHttp || !isLoopbackHost(host))) {
+    const OpenAiCompatibleNetworkScope scope =
+        classifyOpenAiCompatibleHost(host);
+    if (!secure && (!plainHttp || !isLocalOpenAiCompatibleScope(scope))) {
         error =
-            L"Use HTTPS for network speech services. Plain HTTP is allowed "
-            L"only for localhost, 127.0.0.1, or ::1.";
+            L"Plain HTTP is allowed only for this PC or a private local-network address "
+            L"(RFC1918 IPv4, IPv6 private/link-local, or a .local hostname). "
+            L"Public internet addresses and unclassified hostnames require HTTPS.";
         return false;
     }
 
