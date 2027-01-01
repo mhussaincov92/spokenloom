@@ -73,6 +73,52 @@ bool writeBytes(
     return static_cast<bool>(output);
 }
 
+bool patchCentralDirectoryUncompressedSize(
+    std::vector<unsigned char>& archive,
+    const std::string& entryName,
+    std::uint32_t declaredSize) {
+    constexpr std::uint32_t kCentralDirectorySignature = 0x02014B50U;
+    constexpr std::size_t kCentralDirectoryHeaderBytes = 46U;
+
+    for (std::size_t offset = 0;
+         offset <= archive.size() &&
+             archive.size() - offset >= kCentralDirectoryHeaderBytes;
+         ++offset) {
+        const std::uint32_t signature =
+            static_cast<std::uint32_t>(archive[offset]) |
+            (static_cast<std::uint32_t>(archive[offset + 1U]) << 8U) |
+            (static_cast<std::uint32_t>(archive[offset + 2U]) << 16U) |
+            (static_cast<std::uint32_t>(archive[offset + 3U]) << 24U);
+        if (signature != kCentralDirectorySignature) {
+            continue;
+        }
+
+        const std::size_t nameLength =
+            static_cast<std::size_t>(archive[offset + 28U]) |
+            (static_cast<std::size_t>(archive[offset + 29U]) << 8U);
+        if (nameLength > archive.size() - offset - kCentralDirectoryHeaderBytes) {
+            return false;
+        }
+
+        const auto nameBegin = archive.begin() +
+            static_cast<std::ptrdiff_t>(offset + kCentralDirectoryHeaderBytes);
+        const std::string foundName(
+            nameBegin,
+            nameBegin + static_cast<std::ptrdiff_t>(nameLength));
+        if (foundName != entryName) {
+            continue;
+        }
+
+        for (unsigned int byte = 0; byte < 4U; ++byte) {
+            archive[offset + 24U + byte] =
+                static_cast<unsigned char>((declaredSize >> (byte * 8U)) & 0xFFU);
+        }
+        return true;
+    }
+
+    return false;
+}
+
 bool importWithoutCrash(
     const std::filesystem::path& path,
     std::size_t& accepted,
@@ -320,41 +366,96 @@ bool runPathTraversalCase(
 
 bool runArchiveEntryLimitCase(
     const std::filesystem::path& path,
+    std::size_t& accepted,
     std::size_t& rejected) {
-    constexpr unsigned int kExcessEntryCount = 50'001U;
+    constexpr unsigned int kMaximumEntryCount = 50'000U;
+    constexpr unsigned int kExcessEntryCount = kMaximumEntryCount + 1U;
 
     std::vector<ZipEntry> entries;
     entries.reserve(kExcessEntryCount);
     entries.emplace_back("word/document.xml", makeDocxXml(0U));
 
-    for (unsigned int index = 1U; index < kExcessEntryCount; ++index) {
+    for (unsigned int index = 1U; index < kMaximumEntryCount; ++index) {
         entries.emplace_back(
             "payload/entry-" + std::to_string(index) + ".bin",
             "x");
     }
 
-    const auto archive = makeZip(entries);
-    if (archive.empty() || !writeBytes(path, archive)) {
-        std::cerr << "FAIL: could not create the excessive ZIP-entry fixture.\n";
+    const auto acceptedArchive = makeZip(entries);
+    if (acceptedArchive.empty() || !writeBytes(path, acceptedArchive)) {
+        std::cerr << "FAIL: could not create the 50,000-entry ZIP fixture.\\n";
+        return false;
+    }
+
+    std::wstring text;
+    std::string error;
+    if (!spokenloom::documents::readDocumentText(path, text, error) ||
+        text.find(L"Spokenloom document mutation seed.") == std::wstring::npos) {
+        std::cerr << "FAIL: the importer rejected a DOCX package at its "
+                     "50,000-entry limit: "
+                  << error << "\\n";
+        return false;
+    }
+    ++accepted;
+    std::cout << "PASS: a ZIP package with exactly 50,000 entries was accepted.\\n";
+
+    entries.emplace_back(
+        "payload/entry-" + std::to_string(kMaximumEntryCount) + ".bin",
+        "x");
+    const auto rejectedArchive = makeZip(entries);
+    if (entries.size() != kExcessEntryCount ||
+        rejectedArchive.empty() || !writeBytes(path, rejectedArchive)) {
+        std::cerr << "FAIL: could not create the 50,001-entry ZIP fixture.\\n";
+        return false;
+    }
+
+    text.clear();
+    error.clear();
+    if (spokenloom::documents::readDocumentText(path, text, error) ||
+        error.find("excessive number of entries") == std::string::npos) {
+        std::cerr << "FAIL: the importer did not reject a ZIP package above "
+                     "its 50,000-entry limit: "
+                  << error << "\\n";
+        return false;
+    }
+
+    ++rejected;
+    std::cout << "PASS: a ZIP package with 50,001 entries was rejected at the "
+                 "archive-entry limit.\\n";
+    return true;
+}
+
+bool runXmlEntrySizeLimitCase(
+    const std::filesystem::path& path,
+    std::size_t& rejected) {
+    constexpr std::uint32_t kMaximumXmlEntryBytes = 128U * 1024U * 1024U;
+    constexpr std::uint32_t kExcessXmlEntryBytes = kMaximumXmlEntryBytes + 1U;
+
+    auto archive = makeDocx();
+    if (archive.empty() ||
+        !patchCentralDirectoryUncompressedSize(
+            archive, "word/document.xml", kExcessXmlEntryBytes) ||
+        !writeBytes(path, archive)) {
+        std::cerr << "FAIL: could not create the oversized XML metadata fixture.\\n";
         return false;
     }
 
     std::wstring text;
     std::string error;
     if (spokenloom::documents::readDocumentText(path, text, error) ||
-        error.find("excessive number of entries") == std::string::npos) {
-        std::cerr << "FAIL: the importer did not reject a ZIP package above "
-                     "its 50,000-entry limit: "
-                  << error << "\n";
+        error.find("XML section is larger than the safe import limit") ==
+            std::string::npos) {
+        std::cerr << "FAIL: the importer did not reject an XML entry declared "
+                     "larger than 128 MiB before extraction: "
+                  << error << "\\n";
         return false;
     }
 
     ++rejected;
-    std::cout << "PASS: a ZIP package with 50,001 entries was rejected at the "
-                 "archive-entry limit.\n";
+    std::cout << "PASS: an XML entry declared as 128 MiB + 1 byte was rejected "
+                 "before extraction.\\n";
     return true;
 }
-
 } // namespace
 
 int main() {
@@ -396,6 +497,8 @@ int main() {
         passed = runPathTraversalCase(
             epubPath, rejected) && passed;
         passed = runArchiveEntryLimitCase(
+            docxPath, accepted, rejected) && passed;
+        passed = runXmlEntrySizeLimitCase(
             docxPath, rejected) && passed;
         passed = runMutationSweep(
             docxSeed, docxPath, randomState, accepted, rejected) && passed;

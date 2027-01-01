@@ -58,7 +58,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 ### 1. Document importer hardening
 
 - Grow a permanent regression corpus from malformed ZIP, XML, DOC, EPUB and PDF cases.
-- [ ] Add/validate explicit limits tests for archive entry counts, compressed size, expanded size, individual XML entries, and deeply nested markup. The current batch adds a 50,001-entry ZIP regression to prove the 50,000-entry cap; the next deliberate Windows run must execute it.
+- [ ] Add/validate explicit limits tests for archive entry counts, compressed size, expanded size, individual XML entries, and deeply nested markup. The current unvalidated test tranche checks that exactly 50,000 ZIP entries are accepted, 50,001 are rejected, and an XML entry declared as 128 MiB + 1 byte is rejected before extraction. The next deliberate Windows run must execute these boundary cases.
 - Mutate archive headers, central-directory records, compressed payloads, XML attributes, namespace declarations, EPUB spine references, and encoded paths.
 - Preserve every reproducible failure as a small named fixture and test it on every later run.
 - Keep the mutation probe's unmodified DOCX and EPUB seed imports as explicit baseline regression checks.

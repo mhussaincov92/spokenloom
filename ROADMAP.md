@@ -245,8 +245,8 @@ Investigate an optional generic OpenAI-compatible speech-provider interface for 
 - [x] Remove routine executable artifact uploads; CI test executables remain on temporary runners.
 - [x] Compile and execute the full 15-test inventory on Windows Server 2022 and `windows-latest`; both runners passed all tests and each stress probe passed its normal run plus three repeat passes (run [53128467130](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130)).
 - [x] Validate the deterministic MSAA fallback regression on both Windows runners; the test injects a property-service activation failure and verifies the MSAA name-change event (run [53128467130](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130)).
-- [ ] Validate the new 50,001-entry ZIP rejection regression on the next deliberate Windows test run.
-- [ ] Expand document-importer limits and malformed-format regression fixtures, including XML-entry and total expanded-size boundaries.
+- [ ] Validate the new exact-50,000/over-50,000 ZIP-entry boundary cases and the 128 MiB + 1 XML-entry size rejection regression on the next deliberate Windows test run.
+- [ ] Expand document-importer limits and malformed-format regression fixtures, including total expanded-size boundaries and malformed ZIP central-directory fields.
 - [ ] Add longer synthetic MP3/Opus streaming tests, cancellation/failure injection, output validation, and bounded-memory checks.
 - [ ] Extend fake speech-service tests for timeouts, slow/truncated responses, malformed audio, and cancellation.
 - [ ] Add Windows UI Automation checks for the main window, dialogs, keyboard order, and progress controls; retain NVDA manual testing as a separate release gate.
