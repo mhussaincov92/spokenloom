@@ -21,6 +21,11 @@ enum class OpenAiCompatibleNetworkScope {
 [[nodiscard]] bool isLocalOpenAiCompatibleScope(
     OpenAiCompatibleNetworkScope scope) noexcept;
 
+// Public and unclassified endpoints must use an API key. Loopback and
+// private LAN/VPN services may be used without one, subject to user consent.
+[[nodiscard]] bool requiresOpenAiCompatibleApiKey(
+    OpenAiCompatibleNetworkScope scope) noexcept;
+
 struct OpenAiCompatibleEndpoint {
     std::wstring host;
     std::wstring path;
