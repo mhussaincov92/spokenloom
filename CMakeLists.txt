@@ -8,6 +8,11 @@ project(Spokenloom
 
 include(CTest)
 
+option(SPOKENLOOM_ENABLE_LONG_STRESS_TESTS
+    "Register long-running mutation and audio soak tests with CTest"
+    OFF
+)
+
 if(NOT WIN32)
     message(FATAL_ERROR "Spokenloom is currently a native Windows application.")
 endif()
@@ -480,6 +485,39 @@ if(MSVC)
 endif()
 
 
+# Exercise both production encoders with long synthetic streams, irregular
+# PCM blocks, bounded-memory checks, and abort cleanup. This target only
+# creates temporary compressed outputs; it never writes an intermediate WAV.
+add_executable(SpokenloomAudioStreamingSoakProbe
+    tests/AudioStreamingSoakProbe.cpp
+    src/audio/Mp3Encoder.cpp
+    src/audio/OggOpusEncoder.cpp
+)
+target_include_directories(SpokenloomAudioStreamingSoakProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomAudioStreamingSoakProbe PRIVATE cxx_std_20)
+target_compile_definitions(SpokenloomAudioStreamingSoakProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+target_link_libraries(SpokenloomAudioStreamingSoakProbe PRIVATE
+    mf
+    mfplat
+    mfreadwrite
+    mfuuid
+    ole32
+    opus
+    psapi
+)
+if(MSVC)
+    target_compile_options(SpokenloomAudioStreamingSoakProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
 # CTest gives local runs and CI one consistent test inventory. The probes
 # create temporary inputs/outputs and remove them when they finish.
 if(BUILD_TESTING)
@@ -517,4 +555,13 @@ if(BUILD_TESTING)
         DocumentReaderMutation
         PROPERTIES TIMEOUT 180 LABELS "runtime;stress;mutation"
     )
+
+    if(SPOKENLOOM_ENABLE_LONG_STRESS_TESTS)
+        add_test(NAME AudioStreamingSoak
+            COMMAND $<TARGET_FILE:SpokenloomAudioStreamingSoakProbe>)
+        set_tests_properties(
+            AudioStreamingSoak
+            PROPERTIES TIMEOUT 600 LABELS "runtime;stress;soak"
+        )
+    endif()
 endif()
