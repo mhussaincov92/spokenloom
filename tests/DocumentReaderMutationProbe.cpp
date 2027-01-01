@@ -1,6 +1,7 @@
 #include <windows.h>
 
 #include <cstdint>
+#include <exception>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -239,8 +240,7 @@ bool runRandomInputSweep(
 
 bool runDeepXmlCase(
     const std::filesystem::path& path,
-    std::size_t& accepted,
-    std::size_t& rejected) {
+    std::size_t& accepted) {
     constexpr unsigned int kNestingDepth = 768U;
     const auto archive = makeDocx(kNestingDepth);
     if (archive.empty() || !writeBytes(path, archive)) {
@@ -314,7 +314,7 @@ int main() {
     std::uint32_t randomState = 0x51A7E123U;
     if (passed) {
         passed = runDeepXmlCase(
-            docxPath, accepted, rejected) && passed;
+            docxPath, accepted) && passed;
         passed = runPathTraversalCase(
             epubPath, accepted, rejected) && passed;
         passed = runMutationSweep(
