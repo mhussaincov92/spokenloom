@@ -87,7 +87,7 @@ The main screen has been moved into a native Win32 dialog template, rather than 
 
 ## Milestone 1 — First usable release: MP3
 
-**Implementation status (2026-12-31):** The first SAPI 5 → Windows Media Foundation MP3 code path and basic GUI workflow have been added. The Windows x64 CI build succeeds and uploads a test executable. Actual voice output, file playback, NVDA operation, and long-book behaviour still require manual testing on Windows. OneCore voices are discovered and listed; their synthesis provider remains a follow-up task. Narrator Natural voices can be discovered through SAPI if an optional compatible adapter is installed.
+**Implementation status (2027-01-01):** The SAPI 5 → Windows Media Foundation MP3 path and basic native GUI workflow are implemented. Windows CI builds the application and runtime probes and has passed the MP3 runtime and bounded-memory streaming tests; it no longer uploads executable artifacts. Actual output playback, long-book behaviour, and complete keyboard/NVDA operation still require hands-on acceptance on Windows. OneCore voices are discovered and listed; their synthesis provider remains a follow-up task. Narrator Natural voices may be exposed through SAPI when the relevant adapter is installed.
 
 MP3 is the first encoder because it is widely supported and easy for users to test.
 
@@ -116,7 +116,9 @@ MP3 is the first encoder because it is widely supported and easy for users to te
 
 ## Milestone 2 — Opus
 
-Add Opus as the second encoder, normally in an Ogg container (commonly using the `.opus` extension).
+**Implementation status (2027-01-01):** The Ogg Opus streaming encoder, custom bitrate path, mono/stereo handling, and runtime probe are implemented. Run [#148](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130) passed the Spokenloom Opus runtime test and the bundled libopus decoder, encoder, padding, API, and extension tests on both Windows runners. Independent-file validation with separate Opus tools/common players, longer-output and large-file checks, failure/cancellation injection, and hands-on NVDA acceptance remain open.
+
+Ogg Opus is the second encoder, using an Ogg container (commonly with the `.opus` extension).
 
 - Stream incoming audio into libopus and the Ogg muxing layer.
 - Provide convenient presets and a custom Opus bitrate field, including unusually low or high values within the encoder's actual supported range.
@@ -233,7 +235,7 @@ Investigate an optional generic OpenAI-compatible speech-provider interface for 
 
 ## Testing infrastructure and reliability hardening
 
-**Status (2027-01-01):** First consolidated testing tranche added. The full coverage plan is in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md). The initial full stress battery passed on both Windows runners; a later accessibility fallback regression test exposed an unreliable COM-state assumption; a deterministic activation-failure test is now prepared for validation.
+**Status (2027-01-01):** The consolidated Windows test battery is now green for the latest tested snapshot. Run [#148](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130) passed the full 15-test inventory and the three-repeat document/audio stress stage on both Windows runners. The deterministic MSAA fallback regression now passes. The full coverage plan and remaining gaps are in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md).
 
 - [x] Register the existing Windows runtime probes with CTest so local and CI runs use one test inventory.
 - [x] Add a deterministic document-import mutation probe covering verified-valid DOCX/EPUB seeds, 500 byte-mutation cases, 250 random malformed inputs, 768-level XML nesting, and encoded EPUB path traversal (initial Windows battery passed; follow-up validation is checking later source fixes).
@@ -241,9 +243,10 @@ Investigate an optional generic OpenAI-compatible speech-provider interface for 
 - [x] Keep long mutation/soak tests out of quick PR checks; expose them through an explicit manual workflow input.
 - [x] Stop automatic builds on ordinary branch pushes and on every commit pushed to a pull request.
 - [x] Remove routine executable artifact uploads; CI test executables remain on temporary runners.
-- [x] Compile and execute the full 15-test inventory on Windows Server 2022 and `windows-latest`; each stress probe passed its normal run plus three repeat passes on both runners (run 53071032286).
-- [ ] Validate the deterministic MSAA fallback regression on both Windows runners (run 53126978472 confirmed that a fresh worker may already have COM initialised; the next test uses an injected property-service activation failure instead).
-- [ ] Expand document-importer limits and malformed-format regression fixtures.
+- [x] Compile and execute the full 15-test inventory on Windows Server 2022 and `windows-latest`; both runners passed all tests and each stress probe passed its normal run plus three repeat passes (run [53128467130](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130)).
+- [x] Validate the deterministic MSAA fallback regression on both Windows runners; the test injects a property-service activation failure and verifies the MSAA name-change event (run [53128467130](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130)).
+- [ ] Validate the new 50,001-entry ZIP rejection regression on the next deliberate Windows test run.
+- [ ] Expand document-importer limits and malformed-format regression fixtures, including XML-entry and total expanded-size boundaries.
 - [ ] Add longer synthetic MP3/Opus streaming tests, cancellation/failure injection, output validation, and bounded-memory checks.
 - [ ] Extend fake speech-service tests for timeouts, slow/truncated responses, malformed audio, and cancellation.
 - [ ] Add Windows UI Automation checks for the main window, dialogs, keyboard order, and progress controls; retain NVDA manual testing as a separate release gate.
@@ -280,7 +283,7 @@ These are references for investigation, not dependencies and not code to copy:
 
 ---
 
-**Current implementation priority:** Milestone 0 foundation, followed by Milestone 1 MP3. Opus is next. AI/model-based voices remain explicitly future work.
+**Current implementation priority:** Complete hands-on Milestone 0/1 acceptance (especially keyboard-only operation, NVDA announcements, real SAPI playback, and long-book behaviour), then close Milestone 2 Opus acceptance with separate-tool/common-player checks and failure/large-output tests. The MP3 and Ogg Opus production paths are implemented; avoid adding more codecs until these existing paths are properly accepted. AI/model-based voices remain explicitly optional future work.
 
 
 ## Speaking-rate control

@@ -236,7 +236,7 @@ bool runStreamingSoak(
     }
 
     std::cout << "PASS: " << label << " streamed "
-              << (kSoakMinutes * 60ULL) << " minutes of audio in "
+              << kSoakMinutes << " minutes of audio in "
               << blockIndex << " irregular PCM blocks; "
               << outputBytes << " output bytes";
     std::cout << "; peak private-memory growth "

@@ -318,6 +318,43 @@ bool runPathTraversalCase(
     return true;
 }
 
+bool runArchiveEntryLimitCase(
+    const std::filesystem::path& path,
+    std::size_t& rejected) {
+    constexpr unsigned int kExcessEntryCount = 50'001U;
+
+    std::vector<ZipEntry> entries;
+    entries.reserve(kExcessEntryCount);
+    entries.emplace_back("word/document.xml", makeDocxXml(0U));
+
+    for (unsigned int index = 1U; index < kExcessEntryCount; ++index) {
+        entries.emplace_back(
+            "payload/entry-" + std::to_string(index) + ".bin",
+            "x");
+    }
+
+    const auto archive = makeZip(entries);
+    if (archive.empty() || !writeBytes(path, archive)) {
+        std::cerr << "FAIL: could not create the excessive ZIP-entry fixture.\n";
+        return false;
+    }
+
+    std::wstring text;
+    std::string error;
+    if (spokenloom::documents::readDocumentText(path, text, error) ||
+        error.find("excessive number of entries") == std::string::npos) {
+        std::cerr << "FAIL: the importer did not reject a ZIP package above "
+                     "its 50,000-entry limit: "
+                  << error << "\n";
+        return false;
+    }
+
+    ++rejected;
+    std::cout << "PASS: a ZIP package with 50,001 entries was rejected at the "
+                 "archive-entry limit.\n";
+    return true;
+}
+
 } // namespace
 
 int main() {
@@ -358,6 +395,8 @@ int main() {
             docxPath, accepted) && passed;
         passed = runPathTraversalCase(
             epubPath, rejected) && passed;
+        passed = runArchiveEntryLimitCase(
+            docxPath, rejected) && passed;
         passed = runMutationSweep(
             docxSeed, docxPath, randomState, accepted, rejected) && passed;
         passed = runMutationSweep(

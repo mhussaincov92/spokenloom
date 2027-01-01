@@ -58,7 +58,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 ### 1. Document importer hardening
 
 - Grow a permanent regression corpus from malformed ZIP, XML, DOC, EPUB and PDF cases.
-- Add explicit limits tests for archive entry counts, compressed size, expanded size, individual XML entries, and deeply nested markup.
+- [ ] Add/validate explicit limits tests for archive entry counts, compressed size, expanded size, individual XML entries, and deeply nested markup. The current batch adds a 50,001-entry ZIP regression to prove the 50,000-entry cap; the next deliberate Windows run must execute it.
 - Mutate archive headers, central-directory records, compressed payloads, XML attributes, namespace declarations, EPUB spine references, and encoded paths.
 - Preserve every reproducible failure as a small named fixture and test it on every later run.
 - Keep the mutation probe's unmodified DOCX and EPUB seed imports as explicit baseline regression checks.
@@ -66,7 +66,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ### 2. Audio and streaming soak tests
 
-- [x] Feed 15 minutes of generated stereo PCM through each production encoder using irregular block sizes and only one reusable in-memory input buffer. The CTest timeout is 45 minutes because the MP3 and Opus phases run sequentially.
+- [x] Feed 15 minutes of generated stereo PCM through each production encoder using irregular block sizes and only one reusable in-memory input buffer. The CTest timeout is 45 minutes because the MP3 and Opus phases run sequentially. The console duration must be reported in minutes (15), not seconds mislabelled as minutes (900).
 - [x] Measure process private-memory growth from before encoder startup and enforce a 64 MiB ceiling, below the full 15-minute PCM input size for both test formats.
 - [x] Reject an incomplete stereo frame, then continue streaming through the same encoder successfully.
 - [x] Abort each encoder after writing data and confirm its incomplete file is removed.
@@ -97,22 +97,20 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ## Current validation status
 
-**Initial full Windows stress battery — passed (2027-01-01, run [53071032286](https://github.com/mhussaincov92/spokenloom/actions/runs/53071032286)):**
+**Latest full Windows battery — passed (2027-01-01, run [53128467130](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130)):**
 
 - Windows Server 2022 and `windows-latest`: configuration and full application/probe build passed.
-- Full CTest inventory: 15/15 passed on each runner.
-- `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners.
+- Full CTest inventory: **15/15 passed on each runner**, including `AccessibilityRuntime`.
+- `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners after their normal CTest run.
+- The deterministic live-region fallback test injected `CO_E_NOTINITIALIZED` at property-service activation and verified the real MSAA `EVENT_OBJECT_NAMECHANGE` event. It no longer depends on assumptions about the COM apartment state of a worker thread.
+- The 15-minute-per-encoder audio soak completed on both runners. The MP3 and Ogg Opus abort checks each confirmed that incomplete output was removed. Private-memory growth remained within the test's 64 MiB ceiling.
 - No artifacts were uploaded.
 
-That successful run tested feature commit `3b82e2746397c4808d9b5dc1436bc64602137f15`.
+Earlier runs exposed a weakness in the new accessibility regression test rather than in the existing live-region behaviour. The initial fallback test attempted to remove COM from a thread that had already used UI Automation. A second version assumed a fresh worker would be outside COM, but both hosted Windows environments reported COM was already initialised. The deterministic activation-failure injection resolved that test-design problem; run #148 is the passing evidence.
 
-**Accessibility follow-up — failed on all three subsequent runs:** Runs [53073872639](https://github.com/mhussaincov92/spokenloom/actions/runs/53073872639), [53074030888](https://github.com/mhussaincov92/spokenloom/actions/runs/53074030888), and [53126978472](https://github.com/mhussaincov92/spokenloom/actions/runs/53126978472) all built successfully on Windows Server 2022 and `windows-latest`, but failed the `AccessibilityRuntime` regression test (14/15 passing). The original live-region, progress, percentage text, Cancel state, and `EVENT_OBJECT_LIVEREGIONCHANGED` checks passed. Document mutation and the 15-minute MP3/Opus soak also passed their initial CTest invocation. The repeat battery was skipped because the test suite stopped at the accessibility failure.
+**Reporting correction identified after run #148:** The audio soak calculation generates 15 minutes of frames per encoder, but its console message multiplied the duration by 60 and labelled the result as minutes, displaying “900 minutes”. The streamed duration was **900 seconds (15 minutes)**; the test's frame count and runtime were correct. The message is corrected in the current source, and the correction still needs the next deliberate validation run.
 
-The first fallback test tried to remove COM from a thread that had already used UI Automation. The second used a fresh worker and `CoGetContextToken`, but both hosted Windows environments reported that COM was already initialised on that worker. Neither test proved the fallback path reliably.
-
-**Deterministic correction prepared:** The latest source introduces an optional property-service activation callback in `LiveRegionAnnouncer`. The production default still calls `CoCreateInstance`; the regression test injects `CO_E_NOTINITIALIZED` and verifies that the existing MSAA `EVENT_OBJECT_NAMECHANGE` fallback is emitted. This removes dependence on the hosted runner's COM apartment startup state. Windows validation is still required before this correction is accepted.
-
-The validation workflow uploads no artifacts. The initial green run remains valid for its earlier source snapshot; it does not certify the latest accessibility changes. These results do not replace hands-on playback, NVDA testing, or testing against the user's actual local speech service.
+The validation used a temporary draft PR and disposable validation branches; it was not merged into `main`. The workflow uploads no artifacts. The result certifies the scenarios executed on the tested Windows x64 runners only. It does not certify native ARM64 behaviour, playback in every common player, hands-on NVDA operation, or the user's actual local speech service.
 
 ## Test result rules
 
