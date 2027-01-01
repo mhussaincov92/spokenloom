@@ -1,0 +1,87 @@
+# Spokenloom testing and stress strategy
+
+Testing is a product feature of the development process. A successful compile is not evidence that a long audiobook, a malformed document, a failed network request, or a screen-reader workflow is safe.
+
+## CI and storage policy
+
+- Ordinary commits pushed to a branch do not start a build.
+- The Windows workflow runs when a pull request is opened, reopened, or marked ready for review. It does not run again for every commit pushed to that pull request.
+- A maintainer can start a fresh run with **Actions → Windows tests → Run workflow** when a completed batch needs verification.
+- The workflow builds and tests on temporary GitHub-hosted Windows runners. It does not upload the Spokenloom executable or generated audio files.
+- Tests create their own small fixtures in a per-process temporary directory and remove them when finished. They must never overwrite user documents or save test outputs in the repository.
+
+The manual workflow is deliberate: verify a meaningful batch, not every intermediate edit. When the suite becomes larger, fast checks and slower stress tests will be split so that a requested verification run can choose the right depth.
+
+## Current automated test inventory
+
+CTest is the common entry point for local and CI runs.
+
+| Test | What it checks |
+|---|---|
+| `Mp3Runtime` | The installed Windows Media Foundation MP3 encoder accepts audio and writes a usable output stream. |
+| `OpusRuntime` | Ogg page structure and checksums, Opus headers, packet decoding, final granule position, channel layout, and output cleanup. |
+| `DocumentReaderRuntime` | TXT, DOC, DOCX, EPUB and (when PDFium is enabled) PDF import fixtures, ordering, and corrupt-file handling. |
+| `DocumentReaderMutation` | Reproducible byte mutations of valid DOCX/EPUB packages, random malformed inputs, deep XML nesting, and EPUB path-traversal rejection. |
+| `PreferencesRuntime` | Persistent settings survive a registry round-trip. |
+| `SapiRateRuntime` | Supported SAPI rate values are applied, read back, and used to generate in-memory audio where a voice is installed. |
+| `AccessibilityRuntime` | Dynamic status text exposes the expected Windows live-region and accessibility event behaviour. |
+| `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
+| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against a local fake server, without depending on a live speech service. |
+
+Run the complete suite after configuring and building:
+
+```powershell
+cmake -S . -B build -A x64
+cmake --build build --config Release
+ctest --test-dir build -C Release --output-on-failure
+```
+
+Run only the document-reader suite:
+
+```powershell
+ctest --test-dir build -C Release -R DocumentReader --output-on-failure
+```
+
+## Next layers to add
+
+### 1. Document importer hardening
+
+- Grow a permanent regression corpus from malformed ZIP, XML, DOC, EPUB and PDF cases.
+- Add explicit limits tests for archive entry counts, compressed size, expanded size, individual XML entries, and deeply nested markup.
+- Mutate archive headers, central-directory records, compressed payloads, XML attributes, namespace declarations, EPUB spine references, and encoded paths.
+- Preserve every reproducible failure as a small named fixture and test it on every later run.
+- Add a coverage-guided fuzz target once the Windows toolchain and crash-corpus workflow are stable. A fuzz failure must print its seed and preserve the minimal reproducer; routine CI must not upload arbitrary executables or user data.
+
+### 2. Audio and streaming soak tests
+
+- Feed synthetic silence, tones, speech-like samples, clipping, alternating channels, and irregular PCM block sizes through the same encoder interfaces used by the application.
+- Exercise short files, multi-hour-equivalent streams, and 64-bit byte accounting beyond 4 GiB using sparse or simulated sinks where possible, not large files that consume a developer's disk.
+- Measure peak working set/private bytes while streaming. Memory should remain bounded by the configured buffers rather than grow with total audiobook duration.
+- Inject write failures, disk-full conditions, access-denied paths, cancellation during each pipeline stage, and finalisation errors.
+- Independently inspect generated MP3/Ogg files and confirm failed or cancelled outputs are removed or clearly marked incomplete.
+
+### 3. Speech-provider failure tests
+
+- Extend the local fake HTTP server with delayed headers, slow body delivery, disconnects, invalid JSON, malformed WAV headers, truncated PCM, oversized responses, and representative HTTP error statuses.
+- Test cancellation before connection, while waiting for headers, during body streaming, and during encoder writes.
+- Verify API keys never appear in status text, console output, error messages, or ordinary preferences.
+- Keep all provider tests deterministic and offline; live Ollama or cloud credentials must never be required by CI.
+
+### 4. Windows UI and accessibility tests
+
+- Add UI Automation checks for control names, roles, values, enabled state, tab order, focus restoration, and progress/status updates.
+- Keep the manual NVDA checklist as a separate release gate. Automated UI Automation cannot prove that NVDA speaks the right words at the right time.
+- Repeat manual checks after dialog, menu, focus, progress, or voice-selection changes. Test keyboard-only operation and both editor visibility modes.
+
+### 5. Platform and endurance coverage
+
+- Keep the fast deterministic suite on Windows x64.
+- Add native Windows ARM64 execution when a suitable runner is available; do not treat x64 emulation as proof of native ARM64 behaviour.
+- Run longer stress/soak cases only when manually requested or on an agreed low-frequency schedule. Keep their outputs temporary and their logs small.
+- Record OS version, architecture, test seed, elapsed time, and failure stage so a bug can be reproduced without retaining generated audiobooks.
+
+## Test result rules
+
+A test passes only when it checks the observable result, not merely that a function returned success. Encoders must produce independently inspectable audio; importers must preserve expected text and reading order; cancellation must not report success; and accessibility tests must examine actual Windows accessibility properties.
+
+A clean test run is evidence for the scenarios it executed. It does not replace hands-on playback, NVDA testing, or testing against the user's actual local speech service.
