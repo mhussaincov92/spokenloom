@@ -18,6 +18,10 @@ bool LiveRegionAnnouncer::attach(HWND statusControl) noexcept {
         return false;
     }
 
+    // Preserve the control handle so announce() can use its MSAA fallback
+    // even when the live-region property service is unavailable.
+    statusControl_ = statusControl;
+
     IAccPropServices* properties = nullptr;
     const HRESULT createResult = CoCreateInstance(
         CLSID_AccPropServices,
@@ -44,7 +48,6 @@ bool LiveRegionAnnouncer::attach(HWND statusControl) noexcept {
     }
 
     properties_ = properties;
-    statusControl_ = statusControl;
     return true;
 }
 
