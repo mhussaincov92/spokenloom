@@ -6,8 +6,9 @@ Testing is a product feature of the development process. A successful compile is
 
 - Ordinary commits pushed to a branch do not start a build.
 - The Windows workflow runs when a pull request is opened, reopened, or marked ready for review. It does not run again for every commit pushed to that pull request.
-- A maintainer can start a fresh run with **Actions → Windows tests → Run workflow** when a completed batch needs verification.
+- Once this workflow version is available on the repository's default branch, a maintainer can start a fresh run with **Actions → Windows tests → Run workflow** when a completed batch needs verification.
 - The manual workflow offers **Run long stress tests**. Leave it off for the quicker functional suite; turn it on to include document mutation and the 15-minute-per-encoder audio soak.
+- Until then, this feature branch has no manually dispatched validation run; opening/reopening a PR is the available automatic validation trigger.
 - The workflow builds and tests on temporary GitHub-hosted Windows runners. It does not upload the Spokenloom executable or generated audio files.
 - Tests create their own per-process temporary directories and remove them when finished. They must never overwrite user documents or save test outputs in the repository.
 
