@@ -371,6 +371,18 @@ bool readHttpAudio(
         return false;
     }
 
+    // Book text and bearer credentials must never be forwarded to an
+    // unreviewed Location supplied by the speech server.
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    if (!WinHttpSetOption(
+            request.get(),
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            &redirectPolicy,
+            sizeof(redirectPolicy))) {
+        error = "Windows could not disable automatic redirects for the speech request.";
+        return false;
+    }
+
     if (!apiKey.empty()) {
         if (!validApiKey(apiKey)) {
             error = "The speech API key contains an unsupported character.";
@@ -583,20 +595,12 @@ bool OpenAiCompatibleSpeechProvider::generate(
         return false;
     }
 
-    const std::wstring hostLower = [&]() {
-        std::wstring value = endpoint.host;
-        std::transform(value.begin(), value.end(), value.begin(),
-            [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
-        return value;
-    }();
-    const bool localEndpoint =
-        hostLower == L"localhost" ||
-        hostLower == L"127.0.0.1" ||
-        hostLower == L"::1";
-    if (!localEndpoint && apiKey_.empty()) {
+    if (requiresOpenAiCompatibleApiKey(
+            classifyOpenAiCompatibleHost(endpoint.host)) &&
+        apiKey_.empty()) {
         error =
-            "A remote speech service requires an API key. "
-            "Local loopback speech services may be used without one.";
+            "A public or unclassified remote speech service requires an API key. "
+            "Loopback and private LAN/VPN services may be used without one.";
         return false;
     }
 
