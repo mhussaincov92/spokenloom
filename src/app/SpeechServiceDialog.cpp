@@ -248,18 +248,15 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
     case WM_COMMAND:
         switch (LOWORD(wParam)) {
         case IDC_SPEECH_SERVICE_BASE_URL:
+            if (context != nullptr && HIWORD(wParam) == EN_CHANGE) {
+                context->metadataChecked = false;
+                context->speechSupportKnown = false;
+                context->speechCapable = false;
+                context->checkedBaseUrl.clear();
+                context->checkedModel.clear();
+                enableGenericSpeechControls(dialog);
+            }
             if (HIWORD(wParam) == EN_KILLFOCUS) {
-                if (context != nullptr) {
-                    context->metadataChecked = false;
-                    context->speechSupportKnown = false;
-                    context->speechCapable = false;
-                    context->checkedBaseUrl.clear();
-                    context->checkedModel.clear();
-                    enableGenericSpeechControls(dialog);
-                    setDiscoveryStatus(
-                        dialog, *context,
-                        L"The service URL changed. Check the service again to refresh model and voice capabilities.");
-                }
                 updateCredentialStatus(
                     dialog,
                     trim(getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL)));
@@ -269,7 +266,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
         case IDC_SPEECH_SERVICE_MODEL:
             if (context != nullptr &&
                 (HIWORD(wParam) == CBN_SELCHANGE ||
-                 HIWORD(wParam) == CBN_KILLFOCUS)) {
+                 HIWORD(wParam) == CBN_EDITCHANGE)) {
                 context->metadataChecked = false;
                 context->speechSupportKnown = false;
                 context->speechCapable = false;
