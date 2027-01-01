@@ -233,7 +233,7 @@ Investigate an optional generic OpenAI-compatible speech-provider interface for 
 
 ## Testing infrastructure and reliability hardening
 
-**Status (2027-01-01):** First consolidated testing tranche added. The full coverage plan is in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md).
+**Status (2027-01-01):** First consolidated testing tranche added. The full coverage plan is in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md). The initial full stress battery passed on both Windows runners; a later accessibility fallback regression test exposed a test-isolation issue, now corrected and under revalidation.
 
 - [x] Register the existing Windows runtime probes with CTest so local and CI runs use one test inventory.
 - [x] Add a deterministic document-import mutation probe covering verified-valid DOCX/EPUB seeds, 500 byte-mutation cases, 250 random malformed inputs, 768-level XML nesting, and encoded EPUB path traversal (initial Windows battery passed; follow-up validation is checking later source fixes).
@@ -242,7 +242,7 @@ Investigate an optional generic OpenAI-compatible speech-provider interface for 
 - [x] Stop automatic builds on ordinary branch pushes and on every commit pushed to a pull request.
 - [x] Remove routine executable artifact uploads; CI test executables remain on temporary runners.
 - [x] Compile and execute the full 15-test inventory on Windows Server 2022 and `windows-latest`; each stress probe passed its normal run plus three repeat passes on both runners (run 53071032286).
-- [ ] Revalidate the later MSAA fallback regression and warning-cleanup source revision on both Windows runners (follow-up run 53073872639 is currently in progress).
+- [ ] Validate the isolated no-COM MSAA fallback regression on both Windows runners (run 53126978472 is in progress after runs 53073872639 and 53074030888 each found the same `AccessibilityRuntime` failure).
 - [ ] Expand document-importer limits and malformed-format regression fixtures.
 - [ ] Add longer synthetic MP3/Opus streaming tests, cancellation/failure injection, output validation, and bounded-memory checks.
 - [ ] Extend fake speech-service tests for timeouts, slow/truncated responses, malformed audio, and cancellation.
