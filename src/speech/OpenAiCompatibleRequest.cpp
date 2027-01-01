@@ -239,6 +239,11 @@ bool isLocalOpenAiCompatibleScope(
         scope == OpenAiCompatibleNetworkScope::PrivateNetwork;
 }
 
+bool requiresOpenAiCompatibleApiKey(
+    OpenAiCompatibleNetworkScope scope) noexcept {
+    return !isLocalOpenAiCompatibleScope(scope);
+}
+
 bool resolveOpenAiCompatibleEndpoint(
     const std::wstring& rawBaseUrl,
     OpenAiCompatibleEndpoint& endpoint,
