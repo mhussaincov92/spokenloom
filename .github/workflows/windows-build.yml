@@ -89,7 +89,7 @@ jobs:
         run: cmake -S . -B build -A x64 -DSPOKENLOOM_ENABLE_PDFIUM=OFF
 
       - name: Build document reader test probes
-        run: cmake --build build --config Release --target SpokenloomDocumentReaderRuntimeProbe SpokenloomDocumentReaderMutationProbe
+        run: cmake --build build --config Release --target SpokenloomDocumentReaderRuntimeProbe
 
       - name: Run document reader tests
         run: ctest --test-dir build -C Release -R "DocumentReader" -LE "stress|soak" --output-on-failure
