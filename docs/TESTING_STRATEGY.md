@@ -28,7 +28,7 @@ The independent Opus file-reader dependency (`libogg` plus `libopusfile`) is pin
 | `DocumentReaderMutation` | Verifies each unmodified DOCX/EPUB seed first, then runs reproducible byte mutations, random malformed inputs, deep XML nesting, and encoded EPUB path-traversal rejection. |
 | `PreferencesRuntime` | Persistent settings survive a registry round-trip. |
 | `SapiRateRuntime` | Supported SAPI rate values are applied, read back, and used to generate in-memory audio where a voice is installed. |
-| `OneCoreRuntime` | Enumerates an installed Windows OneCore voice once, retains its agile `VoiceInformation` object for the worker thread, synthesizes a short sample without re-enumerating `AllVoices`, converts the bounded in-memory stream to 24 kHz mono PCM, and verifies non-silent audio. Also checks that missing native voice metadata fails clearly. Skips only when no OneCore voice is installed on that runner. |
+| `OneCoreRuntime` | Keeps the discovery WinRT apartment alive while the probe copies and releases the cached agile `VoiceInformation` object, then uses it on a worker thread to synthesize a short sample without re-enumerating `AllVoices`; converts the bounded in-memory stream to 24 kHz mono PCM and verifies non-silent audio. Also checks that missing native voice metadata fails clearly. Skips only when no OneCore voice is installed on that runner. |
 | `AccessibilityRuntime` | UI Automation exposes the polite live region and progress/status properties; if live-region registration is unavailable, the MSAA name-change fallback still raises a status event. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
 | `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against local fake servers; OpenAI-compatible model-list parsing; Ollama `/api/tags` and `/api/show` metadata; llama.cpp-style model-aware `/props?model=...` voice discovery; loopback/private/public/unclassified endpoint policy; API-key enforcement for speech generation and all remote discovery requests; RIFF/WAVE signature validation and empty-decoded-audio rejection; redirect rejection; direct-versus-proxy route selection. It does not scan a real LAN or contact live Ollama/llama.cpp servers. |
@@ -123,6 +123,15 @@ Record the Windows build, server binding, host scope, selected model/voice, outp
 - Record OS version, architecture, test seed, elapsed time, and failure stage so a bug can be reproduced without retaining generated audiobooks.
 
 ## Current validation status
+
+**Latest validation attempt — run [53219165034](https://github.com/mhussaincov92/spokenloom/actions/runs/53219165034), 2027-01-01:**
+
+- Application and runtime-probe build passed on Windows x64.
+- 13 of 14 CTest cases passed. OneCoreRuntime was the only failure; it segfaulted immediately after the probe released its discovery WinRT apartment and before logging the selected voice.
+- OpenAiCompatibleRuntime passed, including the new tests that require an API key before remote model-list, Ollama and llama.cpp discovery.
+- The standalone Windows Server 2022 MP3, Ogg Opus and document-reader jobs all passed.
+- The probe now retains its discovery apartment until its local voice/provider objects are destroyed. This targets the observed crash point; the corrected probe still requires a fresh Windows run before OneCore can be marked passed.
+- The subsequent RIFF/WAVE and empty-audio response checks are committed after this run and remain pending Windows validation.
 
 **Pending validation batch (2027-01-01):** The Opus encoder now keeps pre-skip out of intermediate page granule positions and applies it only to the final EOS position; the runtime probe checks the first audio-page granule and decodes complete files through test-only `libopusfile`. Windows CI is still required for that correction. A local OneCore provider and real-synthesis runtime probe have also been added; they await Windows CI and hands-on NVDA/playback acceptance.
 
