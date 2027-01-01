@@ -74,7 +74,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - [x] Create unique test directories without removing or reusing a pre-existing path, and verify cleanup on normal completion.
 - Exercise multi-hour-equivalent streams and 64-bit byte accounting beyond 4 GiB using sparse or simulated sinks where possible, not large files that consume a developer's disk.
 - Inject write failures, disk-full conditions, access-denied paths, cancellation during each pipeline stage, and finalisation errors.
-- [ ] Validate the new MP3 Source Reader decode test on both Windows runners. It requests 16-bit PCM and checks actual sample rate, channel count, duration, EOF and non-silent content; the test is implemented but not yet validated.
+- [x] Independently decode the three generated MP3 variants (48 kHz mono, 44.1 kHz stereo, 32 kHz mono) through the Windows Media Foundation Source Reader. Validate 16-bit PCM subtype/bit depth, sample rate, channel count, plausible duration, end-of-stream and non-silent content (run #155 on both Windows runners).
 - [ ] Independently decode/inspect Ogg Opus with a separate decoder/player and confirm failed or cancelled outputs are removed or clearly marked incomplete.
 
 ### 3. Speech-provider failure tests
@@ -99,18 +99,17 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ## Current validation status
 
-**Latest full Windows battery — passed (2027-01-01, run [53141861871](https://github.com/mhussaincov92/spokenloom/actions/runs/53141861871)):**
+**Latest full Windows battery — passed (2027-01-01, run [53143395859](https://github.com/mhussaincov92/spokenloom/actions/runs/53143395859)):**
 
 - Windows Server 2022 and `windows-latest`: configuration and full application/probe build passed.
-- Full CTest inventory: **15/15 passed on each runner**, including the deterministic accessibility regression.
+- Full CTest inventory: **15/15 passed on each runner**, including the MP3 Source Reader decode and deterministic accessibility regression.
 - `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners after their normal CTest invocation.
 - The importer accepted exactly 50,000 ZIP entries, rejected 50,001, and rejected an XML entry declared as 128 MiB + 1 byte before extraction. All three cases passed in the normal mutation run and all three repeat passes on both runners.
+- The MP3 runtime probe independently decoded the 48 kHz mono, 44.1 kHz stereo and 32 kHz mono outputs through Windows Media Foundation to 16-bit PCM, checking format, plausible duration, end-of-stream and non-silent samples.
 - The soak log correctly reported **15 minutes** through MP3 and 15 minutes through Ogg Opus per invocation. Each repeat confirmed abort cleanup; private-memory growth stayed below the 64 MiB ceiling.
 - No artifacts were uploaded.
 
-The deterministic live-region fallback regression injects `CO_E_NOTINITIALIZED` at property-service activation and verifies the real MSAA `EVENT_OBJECT_NAMECHANGE` event. It passed in run #148 and was revalidated in #154 on both runners.
-
-The new MP3 Source Reader independent-decode probe was added to the feature branch after #154 and is pending its next deliberate Windows validation. It generates non-silent mono/stereo PCM, decodes the finished MP3 to 16-bit PCM with Windows Media Foundation, and checks format, duration, EOF and non-silent samples.
+The deterministic live-region fallback regression injects `CO_E_NOTINITIALIZED` at property-service activation and verifies the real MSAA `EVENT_OBJECT_NAMECHANGE` event. It passed on both runners in runs #148, #154 and #155.
 
 The validation used a temporary draft PR and disposable validation branches; it was not merged into `main`. The workflow uploads no artifacts. Results certify the tested Windows x64 runners only. They do not certify native ARM64 behaviour, playback in every common player, hands-on NVDA operation, or the user's actual local speech service.
 
