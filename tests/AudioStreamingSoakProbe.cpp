@@ -1,6 +1,8 @@
 #include <windows.h>
+#include <objbase.h>
 #include <psapi.h>
 
+#include <algorithm>
 #include <array>
 #include <cstdint>
 #include <filesystem>
@@ -20,6 +22,23 @@ constexpr std::uint64_t kSoakMinutes = 15U;
 constexpr std::uint64_t kMaximumPrivateGrowthBytes = 128ULL * 1024ULL * 1024ULL;
 constexpr std::array<std::size_t, 5> kBlockPattern{
     257U, 4093U, 733U, 8191U, 1021U
+};
+
+class ComApartment final {
+public:
+    ComApartment() : result_(CoInitializeEx(nullptr, COINIT_MULTITHREADED)) {}
+    ~ComApartment() {
+        if (SUCCEEDED(result_)) {
+            CoUninitialize();
+        }
+    }
+
+    [[nodiscard]] bool ready() const noexcept {
+        return SUCCEEDED(result_) || result_ == RPC_E_CHANGED_MODE;
+    }
+
+private:
+    HRESULT result_;
 };
 
 class TemporaryTestDirectory final {
@@ -269,6 +288,12 @@ bool runAbortCleanup(
 } // namespace
 
 int main() {
+    ComApartment apartment;
+    if (!apartment.ready()) {
+        std::cerr << "FAIL: could not initialise COM for the MP3 soak test.\n";
+        return 1;
+    }
+
     const auto root = std::filesystem::temp_directory_path() /
         ("Spokenloom-AudioSoak-" + std::to_string(GetCurrentProcessId()));
     TemporaryTestDirectory rootDirectory(root);
