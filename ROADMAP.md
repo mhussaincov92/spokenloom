@@ -326,3 +326,6 @@ These are references for investigation, not dependencies and not code to copy:
 - [x] Add an accessible Check service action and editable model/voice selectors to the configuration dialog.
 - [x] For confirmed Ollama speech models, show available voices and disable unsupported instructions and variable-speed controls; reject a model explicitly marked non-speech.
 - [ ] Add additional provider-specific discovery adapters only when their metadata contracts are documented and testable.
+
+
+**Main-dialog accessibility probe (2027-01-01):** The Windows accessibility probe now instantiates the real `IDD_MAIN_CONTENT` resource and checks UI Automation names, control roles, keyboard-focusable state, visible-editor Tab order, and that a hidden editor is skipped. This new extension is implemented on the feature branch and awaits the next deliberate Windows validation run. It still does not replace manual NVDA testing.

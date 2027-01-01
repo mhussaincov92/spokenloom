@@ -76,6 +76,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - Inject write failures, disk-full conditions, access-denied paths, cancellation during each pipeline stage, and finalisation errors.
 - [x] Independently decode the three generated MP3 variants (48 kHz mono, 44.1 kHz stereo, 32 kHz mono) through the Windows Media Foundation Source Reader. Validate 16-bit PCM subtype/bit depth, sample rate, channel count, plausible duration, end-of-stream and non-silent content (run #155 on both Windows runners).
 - [ ] Independently decode/inspect Ogg Opus with a separate decoder/player and confirm failed or cancelled outputs are removed or clearly marked incomplete.
+- [ ] Validate the new real-main-dialog accessibility probe on both Windows runners: UIA names/roles/focusability, visible Tab order, and hidden-editor Tab skipping. The test compiles the production dialog resource without launching the full app; manual NVDA review remains required.
 
 ### 3. Speech-provider failure tests
 

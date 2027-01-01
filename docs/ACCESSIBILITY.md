@@ -43,7 +43,7 @@ Run this procedure on a supported Windows machine with NVDA enabled. Repeat it a
 
 ## Test status
 
-The automated Windows build exercises TXT, DOCX and EPUB extraction and checks corrupt ZIP rejection; Windows IFilter availability for DOC/PDF depends on the runner. It cannot certify NVDA output. Record manual NVDA testing separately before calling an accessibility milestone complete.
+The automated Windows build exercises TXT, DOCX and EPUB extraction and checks corrupt ZIP rejection. The accessibility runtime probe also instantiates the real main-dialog resource and checks its UI Automation names, roles, keyboard focusability, Tab order, and hidden-editor navigation. Windows IFilter availability for DOC/PDF depends on the runner. Automated UIA checks cannot certify actual NVDA speech or user experience. Record manual NVDA testing separately before calling an accessibility milestone complete.
 
 
 ## Speech service discovery dialog
