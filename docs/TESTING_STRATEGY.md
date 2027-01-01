@@ -58,7 +58,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 ### 1. Document importer hardening
 
 - Grow a permanent regression corpus from malformed ZIP, XML, DOC, EPUB and PDF cases.
-- [ ] Add/validate explicit limits tests for archive entry counts, compressed size, expanded size, individual XML entries, and deeply nested markup. The current unvalidated test tranche checks that exactly 50,000 ZIP entries are accepted, 50,001 are rejected, and an XML entry declared as 128 MiB + 1 byte is rejected before extraction. The next deliberate Windows run must execute these boundary cases.
+- [ ] Finish document-importer limit validation: the 50,001-entry ZIP rejection passed on both runners in run #149; the new tests for acceptance at exactly 50,000 entries and rejection of a ZIP XML entry declared as 128 MiB + 1 byte still need to run. Follow with compressed archive and total-expanded-size boundary tests.
 - Mutate archive headers, central-directory records, compressed payloads, XML attributes, namespace declarations, EPUB spine references, and encoded paths.
 - Preserve every reproducible failure as a small named fixture and test it on every later run.
 - Keep the mutation probe's unmodified DOCX and EPUB seed imports as explicit baseline regression checks.
@@ -66,7 +66,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ### 2. Audio and streaming soak tests
 
-- [x] Feed 15 minutes of generated stereo PCM through each production encoder using irregular block sizes and only one reusable in-memory input buffer. The CTest timeout is 45 minutes because the MP3 and Opus phases run sequentially. The console duration must be reported in minutes (15), not seconds mislabelled as minutes (900).
+- [x] Feed 15 minutes of generated stereo PCM through each production encoder using irregular block sizes and only one reusable in-memory input buffer. The CTest timeout is 45 minutes because the MP3 and Opus phases run sequentially. Run #149 confirms the console reports 15 minutes for each encoder.
 - [x] Measure process private-memory growth from before encoder startup and enforce a 64 MiB ceiling, below the full 15-minute PCM input size for both test formats.
 - [x] Reject an incomplete stereo frame, then continue streaming through the same encoder successfully.
 - [x] Abort each encoder after writing data and confirm its incomplete file is removed.
@@ -97,20 +97,20 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ## Current validation status
 
-**Latest full Windows battery — passed (2027-01-01, run [53128467130](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130)):**
+**Latest full Windows battery — passed (2027-01-01, run [53140988614](https://github.com/mhussaincov92/spokenloom/actions/runs/53140988614)):**
 
 - Windows Server 2022 and `windows-latest`: configuration and full application/probe build passed.
-- Full CTest inventory: **15/15 passed on each runner**, including `AccessibilityRuntime`.
-- `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners after their normal CTest run.
-- The deterministic live-region fallback test injected `CO_E_NOTINITIALIZED` at property-service activation and verified the real MSAA `EVENT_OBJECT_NAMECHANGE` event. It no longer depends on assumptions about the COM apartment state of a worker thread.
-- The 15-minute-per-encoder audio soak completed on both runners. The MP3 and Ogg Opus abort checks each confirmed that incomplete output was removed. Private-memory growth remained within the test's 64 MiB ceiling.
+- Full CTest inventory: **15/15 passed on each runner**, including the deterministic accessibility regression.
+- `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners after their normal CTest invocation.
+- The mutation probe rejected the 50,001-entry ZIP at the explicit 50,000-entry cap in the normal run and all three repeats.
+- The soak log correctly reported **15 minutes** through MP3 and 15 minutes through Ogg Opus per invocation. Each run also confirmed abort cleanup; private-memory growth stayed below the 64 MiB ceiling.
 - No artifacts were uploaded.
 
-Earlier runs exposed a weakness in the new accessibility regression test rather than in the existing live-region behaviour. The initial fallback test attempted to remove COM from a thread that had already used UI Automation. A second version assumed a fresh worker would be outside COM, but both hosted Windows environments reported COM was already initialised. The deterministic activation-failure injection resolved that test-design problem; run #148 is the passing evidence.
+The deterministic live-region fallback regression was introduced after earlier tests made unreliable assumptions about COM apartment startup. It injects `CO_E_NOTINITIALIZED` at property-service activation and verifies the real MSAA `EVENT_OBJECT_NAMECHANGE` event. It passed in run #148 and was revalidated in #149 on both runners.
 
-**Reporting correction identified after run #148:** The audio soak calculation generates 15 minutes of frames per encoder, but its console message multiplied the duration by 60 and labelled the result as minutes, displaying “900 minutes”. The streamed duration was **900 seconds (15 minutes)**; the test's frame count and runtime were correct. The message is corrected in the current source, and the correction still needs the next deliberate validation run.
+**New importer boundary tests added after run #149:** The current feature branch now also checks that exactly 50,000 ZIP entries are accepted and an XML entry declared as 128 MiB + 1 byte is rejected before extraction. These two new cases have not yet been run on Windows; they are the next deliberate validation batch. The 50,001-entry rejection they accompany is already proven by run #149.
 
-The validation used a temporary draft PR and disposable validation branches; it was not merged into `main`. The workflow uploads no artifacts. The result certifies the scenarios executed on the tested Windows x64 runners only. It does not certify native ARM64 behaviour, playback in every common player, hands-on NVDA operation, or the user's actual local speech service.
+The validation used a temporary draft PR and disposable validation branches; it was not merged into `main`. The workflow uploads no artifacts. Results certify the tested Windows x64 runners only. They do not certify native ARM64 behaviour, playback in every common player, hands-on NVDA operation, or the user's actual local speech service.
 
 ## Test result rules
 
