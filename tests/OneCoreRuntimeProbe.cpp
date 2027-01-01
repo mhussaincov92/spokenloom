@@ -92,8 +92,10 @@ int main() {
     const auto selectedVoice = voices.front();
     std::cerr << "[OneCoreProbe] selected: " << selectedVoice.displayName.size()
               << " display-name characters; id length " << selectedVoice.id.size() << "\n";
-    spokenloom::speech::WindowsOneCoreSpeechProvider provider(selectedVoice);
-    std::cerr << "[OneCoreProbe] provider constructed\n";
+    if (!selectedVoice.nativeOneCoreVoice) {
+        std::cerr << "FAIL: voice discovery did not retain its native VoiceInformation object.\n";
+        return 1;
+    }
 
     spokenloom::speech::SpeechRequest request;
     request.outputFormat.sampleRateHz = 24'000;
@@ -101,12 +103,28 @@ int main() {
     request.outputFormat.sampleFormat =
         spokenloom::audio::SampleFormat::Signed16BitInteger;
 
-    CaptureSink sink;
-    std::string error;
     constexpr std::wstring_view testText =
         L"Spokenloom OneCore speech synthesis test. One, two, three.";
 
-    std::cerr << "[OneCoreProbe] starting provider.generate on a fresh worker thread\n";
+    auto missingNativeVoice = selectedVoice;
+    missingNativeVoice.nativeOneCoreVoice = nullptr;
+    spokenloom::speech::WindowsOneCoreSpeechProvider missingVoiceProvider(
+        std::move(missingNativeVoice));
+    CaptureSink missingVoiceSink;
+    std::string missingVoiceError;
+    if (missingVoiceProvider.generate(
+            testText, request, missingVoiceSink, std::stop_token{},
+            missingVoiceError) ||
+        missingVoiceError.find("Refresh the voice list") == std::string::npos) {
+        std::cerr << "FAIL: a missing cached OneCore voice object was not rejected clearly.\n";
+        return 1;
+    }
+
+    spokenloom::speech::WindowsOneCoreSpeechProvider provider(selectedVoice);
+    std::cerr << "[OneCoreProbe] provider constructed with cached voice\n";
+    CaptureSink sink;
+    std::string error;
+    std::cerr << "[OneCoreProbe] starting provider.generate with the cached voice on a fresh worker thread\n";
     bool generated = false;
     std::thread synthesisWorker([&]() {
         generated = provider.generate(
