@@ -1,6 +1,7 @@
 name: Spokenloom one-off Windows stress validation
 
 # This file is deliberately path-filtered. It runs for the one validation
+# One-time validation trigger refresh: 2027-01-01
 # commit that adds this file, not for ordinary source commits.
 on:
   push:
