@@ -10,7 +10,7 @@ Testing is a product feature of the development process. A successful compile is
 - The manual workflow offers **Run long stress tests**. Leave it off for the quicker functional suite; turn it on to include document mutation and the 15-minute-per-encoder audio soak.
 - Until then, this feature branch has no manually dispatched validation run; opening/reopening a PR is the available automatic validation trigger.
 - The workflow builds and tests on temporary GitHub-hosted Windows runners. It does not upload the Spokenloom executable or generated audio files.
-- Tests create their own per-process temporary directories and remove them when finished. They must never overwrite user documents or save test outputs in the repository.
+- Tests create unique temporary directories, never reuse or delete a pre-existing path, and remove their own files when finished. They must never overwrite user documents or save test outputs in the repository.
 
 The manual workflow is deliberate: verify a meaningful batch, not every intermediate edit. Fast PR checks exclude tests labelled `stress` or `soak`; those run only when explicitly requested.
 
@@ -23,13 +23,13 @@ CTest is the common entry point for local and CI runs.
 | `Mp3Runtime` | The installed Windows Media Foundation MP3 encoder accepts audio and writes a usable output stream. |
 | `OpusRuntime` | Ogg page structure and checksums, Opus headers, packet decoding, final granule position, channel layout, and output cleanup. |
 | `DocumentReaderRuntime` | TXT, DOC, DOCX, EPUB and (when PDFium is enabled) PDF import fixtures, ordering, and corrupt-file handling. |
-| `DocumentReaderMutation` | Reproducible byte mutations of valid DOCX/EPUB packages, random malformed inputs, deep XML nesting, and EPUB path-traversal rejection. |
+| `DocumentReaderMutation` | Verifies each unmodified DOCX/EPUB seed first, then runs reproducible byte mutations, random malformed inputs, deep XML nesting, and encoded EPUB path-traversal rejection. |
 | `PreferencesRuntime` | Persistent settings survive a registry round-trip. |
 | `SapiRateRuntime` | Supported SAPI rate values are applied, read back, and used to generate in-memory audio where a voice is installed. |
 | `AccessibilityRuntime` | Dynamic status text exposes the expected Windows live-region and accessibility event behaviour. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
 | `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against a local fake server, without depending on a live speech service. |
-| `AudioStreamingSoak` (opt-in) | Streams 15 minutes of generated audio through each production encoder using changing PCM block sizes; checks bounded private-memory growth, incomplete stereo-frame rejection, final output creation, and abort cleanup. Uses only temporary MP3/Ogg files and does not stage WAV. |
+| `AudioStreamingSoak` (opt-in) | Streams 15 minutes through each production encoder using changing PCM block sizes; measures private-memory growth from before encoder startup, with a 64 MiB ceiling below either complete PCM input stream; checks incomplete stereo-frame rejection, final output creation, and abort cleanup. Uses temporary MP3/Ogg files and does not stage WAV. |
 
 Run the normal suite after configuring and building:
 
@@ -61,14 +61,16 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - Add explicit limits tests for archive entry counts, compressed size, expanded size, individual XML entries, and deeply nested markup.
 - Mutate archive headers, central-directory records, compressed payloads, XML attributes, namespace declarations, EPUB spine references, and encoded paths.
 - Preserve every reproducible failure as a small named fixture and test it on every later run.
+- Keep the mutation probe's unmodified DOCX and EPUB seed imports as explicit baseline regression checks.
 - Add a coverage-guided fuzz target once the Windows toolchain and crash-corpus workflow are stable. A fuzz failure must print its seed and preserve the minimal reproducer; routine CI must not upload arbitrary executables or user data.
 
 ### 2. Audio and streaming soak tests
 
 - [x] Feed 15 minutes of generated stereo PCM through each production encoder using irregular block sizes and only one reusable in-memory input buffer.
-- [x] Measure process private-memory growth during the soak and enforce a generous upper bound so full-book PCM buffering is detected without relying on fragile exact measurements.
+- [x] Measure process private-memory growth from before encoder startup and enforce a 64 MiB ceiling, below the full 15-minute PCM input size for both test formats.
 - [x] Reject an incomplete stereo frame, then continue streaming through the same encoder successfully.
 - [x] Abort each encoder after writing data and confirm its incomplete file is removed.
+- [x] Create unique test directories without removing or reusing a pre-existing path, and verify cleanup on normal completion.
 - Exercise multi-hour-equivalent streams and 64-bit byte accounting beyond 4 GiB using sparse or simulated sinks where possible, not large files that consume a developer's disk.
 - Inject write failures, disk-full conditions, access-denied paths, cancellation during each pipeline stage, and finalisation errors.
 - Independently decode/inspect complete MP3/Ogg outputs and confirm failed or cancelled outputs are removed or clearly marked incomplete.
@@ -92,6 +94,10 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - Add native Windows ARM64 execution when a suitable runner is available; do not treat x64 emulation as proof of native ARM64 behaviour.
 - Run longer stress/soak cases only when manually requested or on an agreed low-frequency schedule. Keep their outputs temporary and their logs small.
 - Record OS version, architecture, test seed, elapsed time, and failure stage so a bug can be reproduced without retaining generated audiobooks.
+
+## Current validation status
+
+The opt-in mutation and audio soak probes have been source-reviewed and hardened, but they have **not yet been compiled or executed on Windows**. Their presence in CTest is not a passing test result. Run them only as part of a deliberate full validation batch.
 
 ## Test result rules
 

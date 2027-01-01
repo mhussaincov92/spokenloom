@@ -15,11 +15,12 @@
 #include "audio/IAudioEncoder.h"
 #include "audio/Mp3Encoder.h"
 #include "audio/OggOpusEncoder.h"
+#include "TemporaryTestDirectory.h"
 
 namespace {
 
 constexpr std::uint64_t kSoakMinutes = 15U;
-constexpr std::uint64_t kMaximumPrivateGrowthBytes = 128ULL * 1024ULL * 1024ULL;
+constexpr std::uint64_t kMaximumPrivateGrowthBytes = 64ULL * 1024ULL * 1024ULL;
 constexpr std::array<std::size_t, 5> kBlockPattern{
     257U, 4093U, 733U, 8191U, 1021U
 };
@@ -41,40 +42,7 @@ private:
     HRESULT result_;
 };
 
-class TemporaryTestDirectory final {
-public:
-    explicit TemporaryTestDirectory(const std::filesystem::path& path)
-        : path_(path) {
-        std::error_code error;
-        std::filesystem::remove_all(path_, error);
-        if (error) {
-            error_ = error.message();
-            return;
-        }
-        std::filesystem::create_directories(path_, error);
-        ready_ = !error && std::filesystem::is_directory(path_);
-        if (error) {
-            error_ = error.message();
-        }
-    }
-
-    ~TemporaryTestDirectory() {
-        std::error_code ignored;
-        std::filesystem::remove_all(path_, ignored);
-    }
-
-    TemporaryTestDirectory(const TemporaryTestDirectory&) = delete;
-    TemporaryTestDirectory& operator=(const TemporaryTestDirectory&) = delete;
-
-    [[nodiscard]] bool ready() const noexcept { return ready_; }
-    [[nodiscard]] const std::string& error() const noexcept { return error_; }
-    [[nodiscard]] const std::filesystem::path& path() const noexcept { return path_; }
-
-private:
-    std::filesystem::path path_;
-    std::string error_;
-    bool ready_{false};
-};
+using spokenloom::tests::TemporaryTestDirectory;
 
 bool readPrivateBytes(std::uint64_t& value) {
     PROCESS_MEMORY_COUNTERS_EX counters{};
@@ -133,8 +101,17 @@ bool runStreamingSoak(
         return false;
     }
 
+    const std::filesystem::path actualDestination =
+        outputDirectory.path() / destination.filename();
+
+    // Measure from before encoder startup so setup allocations are included.
+    std::uint64_t baselinePrivateBytes = 0;
+    std::uint64_t peakPrivateBytes = 0;
+    const bool memoryMetricsAvailable = readPrivateBytes(baselinePrivateBytes);
+    peakPrivateBytes = baselinePrivateBytes;
+
     std::string error;
-    if (!encoder.begin(destination, settings, error)) {
+    if (!encoder.begin(actualDestination, settings, error)) {
         std::cerr << "FAIL: " << label << " could not start: " << error << "\n";
         return false;
     }
@@ -147,11 +124,6 @@ bool runStreamingSoak(
         encoder.abort();
         return false;
     }
-
-    std::uint64_t baselinePrivateBytes = 0;
-    std::uint64_t peakPrivateBytes = 0;
-    const bool memoryMetricsAvailable = readPrivateBytes(baselinePrivateBytes);
-    peakPrivateBytes = baselinePrivateBytes;
 
     const std::uint32_t channels = settings.outputChannels == ChannelLayout::Stereo
         ? 2U : 1U;
@@ -195,6 +167,14 @@ bool runStreamingSoak(
         }
     }
 
+    // Capture the end of the input stream before finalisation can release buffers.
+    if (memoryMetricsAvailable) {
+        std::uint64_t currentPrivateBytes = 0;
+        if (readPrivateBytes(currentPrivateBytes)) {
+            peakPrivateBytes = (std::max)(peakPrivateBytes, currentPrivateBytes);
+        }
+    }
+
     if (!encoder.finish(error)) {
         std::cerr << "FAIL: " << label << " could not finalise: " << error << "\n";
         encoder.abort();
@@ -210,7 +190,7 @@ bool runStreamingSoak(
 
     std::error_code fileError;
     const std::uintmax_t outputBytes = std::filesystem::file_size(
-        destination, fileError);
+        actualDestination, fileError);
     if (fileError || outputBytes < 1024U || outputBytes > 80ULL * 1024ULL * 1024ULL) {
         std::cerr << "FAIL: " << label << " produced an implausible output size";
         if (fileError) {
@@ -222,7 +202,7 @@ bool runStreamingSoak(
         return false;
     }
 
-    if (!containsOnlyExpectedOutput(outputDirectory.path(), destination)) {
+    if (!containsOnlyExpectedOutput(outputDirectory.path(), actualDestination)) {
         std::cerr << "FAIL: " << label
                   << " wrote unexpected files (including possible intermediate audio).\n";
         return false;
@@ -234,6 +214,14 @@ bool runStreamingSoak(
         std::cerr << "FAIL: " << label << " private memory grew by "
                   << (peakPrivateBytes - baselinePrivateBytes)
                   << " bytes during a bounded-buffer streaming test.\n";
+        return false;
+    }
+
+    std::error_code cleanupError;
+    if (!outputDirectory.cleanup(cleanupError)) {
+        std::cerr << "FAIL: " << label
+                  << " could not remove its temporary directory: "
+                  << cleanupError.message() << "\n";
         return false;
     }
 
@@ -267,8 +255,11 @@ bool runAbortCleanup(
         return false;
     }
 
+    const std::filesystem::path actualDestination =
+        outputDirectory.path() / destination.filename();
+
     std::string error;
-    if (!encoder.begin(destination, settings, error)) {
+    if (!encoder.begin(actualDestination, settings, error)) {
         std::cerr << "FAIL: " << label << " abort test could not start: " << error << "\n";
         return false;
     }
@@ -286,13 +277,21 @@ bool runAbortCleanup(
     encoder.abort();
 
     std::error_code existsError;
-    const bool outputExists = std::filesystem::exists(destination, existsError);
+    const bool outputExists = std::filesystem::exists(actualDestination, existsError);
     std::error_code directoryError;
     const bool directoryEmpty =
         std::filesystem::is_empty(outputDirectory.path(), directoryError);
     if (existsError || directoryError || outputExists || !directoryEmpty) {
         std::cerr << "FAIL: " << label
                   << " abort left an incomplete output file behind.\n";
+        return false;
+    }
+
+    std::error_code cleanupError;
+    if (!outputDirectory.cleanup(cleanupError)) {
+        std::cerr << "FAIL: " << label
+                  << " abort test could not remove its temporary directory: "
+                  << cleanupError.message() << "\n";
         return false;
     }
 
@@ -364,6 +363,13 @@ int main() {
         root / "opus-abort",
         root / "opus-abort" / "cancelled.opus",
         "Ogg Opus") && passed;
+
+    std::error_code rootCleanupError;
+    if (!rootDirectory.cleanup(rootCleanupError)) {
+        std::cerr << "FAIL: could not remove the audio soak root directory: "
+                  << rootCleanupError.message() << "\n";
+        passed = false;
+    }
 
     if (!passed) {
         return 1;

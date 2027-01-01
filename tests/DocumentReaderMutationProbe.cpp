@@ -12,10 +12,12 @@
 #include <miniz.h>
 
 #include "documents/DocumentReader.h"
+#include "TemporaryTestDirectory.h"
 
 namespace {
 
 using ZipEntry = std::pair<std::string, std::string>;
+using spokenloom::tests::TemporaryTestDirectory;
 
 std::vector<unsigned char> makeZip(const std::vector<ZipEntry>& entries) {
     mz_zip_archive archive{};
@@ -103,6 +105,41 @@ bool importWithoutCrash(
         return false;
     }
 
+    return true;
+}
+
+bool runValidSeedCase(
+    const std::filesystem::path& path,
+    const std::vector<unsigned char>& seed,
+    const std::wstring& expectedText,
+    std::size_t& accepted) {
+
+    if (seed.empty() || !writeBytes(path, seed)) {
+        std::cerr << "FAIL: could not write an unmodified document seed.\n";
+        return false;
+    }
+
+    std::wstring text;
+    std::string error;
+    try {
+        if (!spokenloom::documents::readDocumentText(path, text, error) ||
+            text.empty() ||
+            !error.empty() ||
+            text.find(expectedText) == std::wstring::npos) {
+            std::cerr << "FAIL: unmodified document seed was not imported as expected: "
+                      << error << "\n";
+            return false;
+        }
+    } catch (const std::exception& exception) {
+        std::cerr << "FAIL: unmodified document seed threw an exception: "
+                  << exception.what() << "\n";
+        return false;
+    } catch (...) {
+        std::cerr << "FAIL: unmodified document seed threw an unknown exception.\n";
+        return false;
+    }
+
+    ++accepted;
     return true;
 }
 
@@ -286,17 +323,16 @@ bool runPathTraversalCase(
 
 int main() {
     const auto temporaryRoot = std::filesystem::temp_directory_path();
-    const auto testDirectory = temporaryRoot /
+    const auto preferredDirectory = temporaryRoot /
         ("Spokenloom-MutationProbe-" +
          std::to_string(GetCurrentProcessId()));
-
-    std::error_code filesystemError;
-    std::filesystem::create_directories(testDirectory, filesystemError);
-    if (filesystemError) {
+    TemporaryTestDirectory temporaryDirectory(preferredDirectory);
+    if (!temporaryDirectory.ready()) {
         std::cerr << "FAIL: could not create the temporary test directory: "
-                  << filesystemError.message() << "\n";
+                  << temporaryDirectory.error() << "\n";
         return 1;
     }
+    const std::filesystem::path& testDirectory = temporaryDirectory.path();
 
     const auto docxPath = testDirectory / "mutation.docx";
     const auto epubPath = testDirectory / "mutation.epub";
@@ -313,6 +349,12 @@ int main() {
 
     std::uint32_t randomState = 0x51A7E123U;
     if (passed) {
+        passed = runValidSeedCase(
+            docxPath, docxSeed,
+            L"Spokenloom document mutation seed.", accepted) && passed;
+        passed = runValidSeedCase(
+            epubPath, epubSeed,
+            L"Spokenloom EPUB mutation seed.", accepted) && passed;
         passed = runDeepXmlCase(
             docxPath, accepted) && passed;
         passed = runPathTraversalCase(
@@ -325,10 +367,10 @@ int main() {
             docxPath, epubPath, randomState, accepted, rejected) && passed;
     }
 
-    std::filesystem::remove_all(testDirectory, filesystemError);
-    if (filesystemError) {
+    std::error_code cleanupError;
+    if (!temporaryDirectory.cleanup(cleanupError)) {
         std::cerr << "FAIL: could not remove temporary test files: "
-                  << filesystemError.message() << "\n";
+                  << cleanupError.message() << "\n";
         passed = false;
     }
 
