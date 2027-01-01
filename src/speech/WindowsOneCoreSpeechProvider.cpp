@@ -8,6 +8,12 @@
 #include <wrl/client.h>
 
 #include <winrt/Windows.Foundation.h>
+#ifdef SPOKENLOOM_ONECORE_RUNTIME_TRACE
+#include <iostream>
+#define ONECORE_TRACE(message) do { std::cerr << "[OneCore] " << message << std::endl; } while (false)
+#else
+#define ONECORE_TRACE(message) ((void)0)
+#endif
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/Windows.Media.SpeechSynthesis.h>
 #include <winrt/Windows.Storage.Streams.h>
@@ -439,7 +445,9 @@ bool WindowsOneCoreSpeechProvider::generate(
     }
 
     try {
+        ONECORE_TRACE("generate entered; initialising WinRT apartment");
         WinRtApartment apartment;
+        ONECORE_TRACE("WinRT apartment ready");
         MediaFoundationSession mediaFoundation;
         if (FAILED(mediaFoundation.result())) {
             error = hresultMessage(
@@ -448,7 +456,9 @@ bool WindowsOneCoreSpeechProvider::generate(
             return false;
         }
 
+        ONECORE_TRACE("calling SpeechSynthesizer::AllVoices");
         auto installedVoices = SpeechSynthesizer::AllVoices();
+        ONECORE_TRACE("AllVoices returned " + std::to_string(installedVoices.Size()));
         std::optional<VoiceInformation> selectedVoice;
         const winrt::hstring requestedVoiceId(voice_.id);
         for (const auto& installedVoice : installedVoices) {
@@ -461,9 +471,12 @@ bool WindowsOneCoreSpeechProvider::generate(
             error = "The selected Windows OneCore voice is no longer installed. Refresh the voice list.";
             return false;
         }
+        ONECORE_TRACE("matched selected voice");
 
         SpeechSynthesizer synthesizer;
+        ONECORE_TRACE("SpeechSynthesizer constructed");
         synthesizer.Voice(*selectedVoice);
+        ONECORE_TRACE("selected voice assigned to synthesizer");
 
         if (!sink.onAudioFormat(request.outputFormat)) {
             error = "The audio pipeline rejected the requested OneCore PCM format.";
@@ -484,8 +497,10 @@ bool WindowsOneCoreSpeechProvider::generate(
             }
 
             const std::wstring chunkText(text.substr(offset, end - offset));
+            ONECORE_TRACE("starting text synthesis chunk at offset " + std::to_string(offset));
             auto synthesisOperation =
                 synthesizer.SynthesizeTextToStreamAsync(winrt::hstring(chunkText));
+            ONECORE_TRACE("synthesis operation returned");
             std::stop_callback cancelSynthesis(
                 stopToken,
                 [operation = synthesisOperation]() mutable {
@@ -493,6 +508,7 @@ bool WindowsOneCoreSpeechProvider::generate(
                 });
 
             SpeechSynthesisStream speechStream = synthesisOperation.get();
+            ONECORE_TRACE("synthesis completed; stream size " + std::to_string(speechStream.Size()));
             if (stopToken.stop_requested()) {
                 error = "Conversion cancelled.";
                 return false;
@@ -508,6 +524,7 @@ bool WindowsOneCoreSpeechProvider::generate(
                 return false;
             }
 
+            ONECORE_TRACE("WAV bytes loaded: " + std::to_string(wavBytes.size()));
             const bool decoded = streamWavAsPcm16(
                 wavBytes,
                 request.outputFormat,
@@ -519,6 +536,7 @@ bool WindowsOneCoreSpeechProvider::generate(
             if (!decoded) {
                 return false;
             }
+            ONECORE_TRACE("PCM decoded to output sink");
 
             offset = end;
             if (request.progress) {
