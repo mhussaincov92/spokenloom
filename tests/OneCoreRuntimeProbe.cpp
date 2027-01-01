@@ -7,6 +7,7 @@
 #include <iostream>
 #include <stop_token>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "audio/AudioFormat.h"
@@ -105,13 +106,18 @@ int main() {
     constexpr std::wstring_view testText =
         L"Spokenloom OneCore speech synthesis test. One, two, three.";
 
-    std::cerr << "[OneCoreProbe] starting provider.generate\n";
-    if (!provider.generate(
+    std::cerr << "[OneCoreProbe] starting provider.generate on a fresh worker thread\n";
+    bool generated = false;
+    std::thread synthesisWorker([&]() {
+        generated = provider.generate(
             testText,
             request,
             sink,
             std::stop_token{},
-            error)) {
+            error);
+    });
+    synthesisWorker.join();
+    if (!generated) {
         std::cerr << "FAIL: OneCore could not synthesize an installed voice: "
                   << error << "\n";
         return 1;
