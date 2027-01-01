@@ -231,6 +231,20 @@ Investigate an optional generic OpenAI-compatible speech-provider interface for 
 - Include third-party notices and required licence/source or relinking materials for bundled components.
 - Test clean-machine startup, upgrade behaviour, output compatibility, and NVDA accessibility before release.
 
+## Testing infrastructure and reliability hardening
+
+**Status (2027-01-01):** First consolidated testing tranche added. The full coverage plan is in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md).
+
+- [x] Register the existing Windows runtime probes with CTest so local and CI runs use one test inventory.
+- [x] Add a deterministic document-import mutation probe covering valid DOCX/EPUB seeds, byte mutations, malformed random inputs, deep XML nesting, and encoded EPUB path traversal.
+- [x] Stop automatic builds on ordinary branch pushes and on every commit pushed to a pull request.
+- [x] Remove routine executable artifact uploads; CI test executables remain on temporary runners.
+- [ ] Expand document-importer limits and malformed-format regression fixtures.
+- [ ] Add longer synthetic MP3/Opus streaming tests, cancellation/failure injection, output validation, and bounded-memory checks.
+- [ ] Extend fake speech-service tests for timeouts, slow/truncated responses, malformed audio, and cancellation.
+- [ ] Add Windows UI Automation checks for the main window, dialogs, keyboard order, and progress controls; retain NVDA manual testing as a separate release gate.
+- [ ] Add native Windows ARM64 test execution when a suitable runner is available.
+
 ## Cross-cutting quality gates
 
 These apply to every milestone:
