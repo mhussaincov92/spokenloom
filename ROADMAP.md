@@ -236,12 +236,13 @@ Investigate an optional generic OpenAI-compatible speech-provider interface for 
 **Status (2027-01-01):** First consolidated testing tranche added. The full coverage plan is in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md).
 
 - [x] Register the existing Windows runtime probes with CTest so local and CI runs use one test inventory.
-- [x] Add a deterministic document-import mutation probe covering verified-valid DOCX/EPUB seeds, byte mutations, malformed random inputs, deep XML nesting, and encoded EPUB path traversal (source added; Windows execution pending).
-- [x] Add an opt-in 15-minute audio streaming soak for the production MP3 and Ogg Opus encoders, using bounded irregular PCM blocks, mandatory private-memory samples before startup/during streaming/around finalisation, a 64 MiB growth ceiling, invalid-frame rejection, and abort cleanup (source added; Windows execution pending).
+- [x] Add a deterministic document-import mutation probe covering verified-valid DOCX/EPUB seeds, 500 byte-mutation cases, 250 random malformed inputs, 768-level XML nesting, and encoded EPUB path traversal (initial Windows battery passed; follow-up validation is checking later source fixes).
+- [x] Add an opt-in 15-minute-per-encoder audio streaming soak for the production MP3 and Ogg Opus encoders, using bounded irregular PCM blocks, mandatory private-memory samples before startup/during streaming/around finalisation, a 64 MiB growth ceiling, invalid-frame rejection, and abort cleanup (initial Windows battery passed; follow-up validation is checking later source fixes).
 - [x] Keep long mutation/soak tests out of quick PR checks; expose them through an explicit manual workflow input.
 - [x] Stop automatic builds on ordinary branch pushes and on every commit pushed to a pull request.
 - [x] Remove routine executable artifact uploads; CI test executables remain on temporary runners.
-- [ ] Compile and execute the opt-in mutation and audio soak probes on Windows; record their actual results before treating this test tranche as validated.
+- [x] Compile and execute the full 15-test inventory on Windows Server 2022 and `windows-latest`; each stress probe passed its normal run plus three repeat passes on both runners (run 53071032286).
+- [ ] Revalidate the later MSAA fallback regression and warning-cleanup source revision on both Windows runners (follow-up run 53073872639 is currently in progress).
 - [ ] Expand document-importer limits and malformed-format regression fixtures.
 - [ ] Add longer synthetic MP3/Opus streaming tests, cancellation/failure injection, output validation, and bounded-memory checks.
 - [ ] Extend fake speech-service tests for timeouts, slow/truncated responses, malformed audio, and cancellation.
