@@ -11,28 +11,28 @@ The Windows runtime probes are registered with CTest. The test strategy, current
 ## Current features
 
 - Native Win32 application shell.
-- SAPI 5 and Windows OneCore voice discovery.
+- SAPI 5 and Windows OneCore voice discovery and local synthesis.
 - Provider names are shown next to discovered voices. Missing SAPI voice names fall back to the SAPI token description and then a clearly identified registration name rather than an “Unnamed SAPI voice” placeholder.
 - The editable text area can be shown on the main screen or hidden; books can be loaded through File > Open book... in either mode.
 - Local document import: TXT, legacy DOC, DOCX and EPUB use local readers; selectable-text PDF uses bundled PDFium. Scanned/image-only PDFs still need OCR, which is not included yet.
 - PDF scans that contain images rather than selectable text are reported clearly; OCR is not yet included.
 - A persistent default output folder in Options. When set, single conversions save automatically under the source document name; existing filenames receive a numbered suffix rather than being overwritten.
 - Multi-select batch conversion for TXT, DOC, DOCX, PDF and EPUB. Files are processed one at a time, with per-file failures recorded and the remaining queue continuing.
-- SAPI 5 to MP3 conversion through Windows Media Foundation.
-- SAPI 5 to Ogg Opus conversion through statically linked libopus.
+- SAPI 5 and Windows OneCore speech to MP3 through Windows Media Foundation.
+- SAPI 5 and Windows OneCore speech to Ogg Opus through statically linked libopus.
 - Main-window progress bar with throttled screen-reader status announcements and a format-aware “Conversion complete” notification when the selected output is finalised.
 - Direct writing to the final MP3 destination; no intermediate WAV file.
 - Output format selection (MP3 or Ogg Opus), mono/stereo, supported sample rates, and editable bitrate in bits per second.
 - SAPI 5 vendor/provider information where the voice registration exposes a Vendor attribute.
 
-**OneCore voices are currently discovered and displayed but are not yet connected to synthesis/export.** Both MP3 and Ogg Opus export currently use SAPI 5 voices. The optional NaturalVoiceSAPIAdapter path can expose Narrator Natural voices as SAPI voices if the adapter is separately installed and functioning.
+**Windows OneCore synthesis is now implemented but awaits fresh Windows CI and hands-on NVDA/playback acceptance.** OneCore voices are synthesized locally with Windows SpeechSynthesizer, then converted from a bounded in-memory speech stream into the same MP3 or Ogg Opus pipeline used by SAPI 5. No intermediate WAV is written to disk. The SAPI speaking-rate slider does not control OneCore voices; they use the selected Windows voice's default rate in this first integration. The optional NaturalVoiceSAPIAdapter path can expose Narrator Natural voices as SAPI voices if the adapter is separately installed and functioning.
 
 ## Microsoft voice families
 
 Spokenloom discovers two native Windows voice catalogues:
 
 - **SAPI 5:** classic desktop speech voices, plus additional voices registered by compatible SAPI providers.
-- **Windows OneCore:** Microsoft-signed Windows voices discovered with the documented Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices API.
+- **Windows OneCore:** Microsoft-signed Windows voices discovered with the documented Windows.Media.SpeechSynthesis.SpeechSynthesizer.AllVoices API and synthesized locally through the same `SpeechSynthesizer` API.
 
 These are separate Windows speech systems, so a voice may appear in one catalogue and not the other.
 
@@ -104,7 +104,7 @@ The PDF importer extracts selectable text. It does not yet perform OCR on scanne
 
 Set **File > Options > Default output folder** to save every conversion automatically. This path is stored in the current user's Windows registry, not in a separate configuration file. With the field blank, a single conversion uses Save As; a batch saves each result beside its source document.
 
-Use **File > Convert multiple books...** to select several supported books. Spokenloom converts them sequentially, one at a time, using the selected SAPI voice and current output settings. A failed import or conversion is reported for that item and does not prevent later items from being attempted. Cancel stops the current item and leaves already completed output files intact.
+Use **File > Convert multiple books...** to select several supported books. Spokenloom converts them sequentially, one at a time, using the selected installed speech voice and current output settings. A failed import or conversion is reported for that item and does not prevent later items from being attempted. Cancel stops the current item and leaves already completed output files intact.
 
 
 ## Conversion performance measurements
@@ -126,7 +126,7 @@ Spokenloom pins the PDFium Windows x64 package by release URL and SHA-256 digest
 
 ## Speaking rate
 
-The SAPI 5 speaking-rate slider is available in File > Options. Its documented range is -10 (slowest) through 0 (normal) to +10 (fastest). Speech engines vary in how much audible change each step produces. The value is remembered in the current Windows user profile and is applied to both MP3 and Ogg Opus synthesis.
+The SAPI 5 speaking-rate slider is available in File > Options. Its documented range is -10 (slowest) through 0 (normal) to +10 (fastest). Speech engines vary in how much audible change each step produces. The value is remembered in the current Windows user profile and applies to SAPI 5 synthesis for both MP3 and Ogg Opus. Windows OneCore currently uses the selected Windows voice's default speaking rate.
 
 
 ## OpenAI-compatible speech integration (in development)
