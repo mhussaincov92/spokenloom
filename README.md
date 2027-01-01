@@ -143,7 +143,15 @@ http://127.0.0.1:11434/v1
 
 When **File > Configure speech service...** opens, Spokenloom checks the Ollama listener on this PC at `127.0.0.1:11434`. If it responds, Spokenloom reads its installed model list and offers **Check service / load models**. Leave Model blank to let Spokenloom inspect up to 16 listed models and select the first model whose Ollama `/api/show` metadata explicitly advertises the `speech` capability. Voices are loaded from the same metadata; a reported `default` voice is used when appropriate. A model name by itself is never treated as proof of speech support.
 
-Ollama's native `/api/tags` route is used to find installed models, its OpenAI-compatible `/v1/models` route supplies the provider-neutral list, and `/api/show` is used only for Ollama-specific speech capability and voice details. A generic OpenAI-compatible service may not implement `/api/show`; in that case its speech capability remains **unknown**, and manual model and voice entry is available.
+Ollama's native `/api/tags` route is used to find installed models, its OpenAI-compatible `/v1/models` route supplies the provider-neutral list, and `/api/show` is used only for Ollama-specific speech capability and voice details. Spokenloom does not send Ollama-only requests to arbitrary servers.
+
+### llama.cpp and other OpenAI-compatible TTS servers
+
+For a llama.cpp server with a loaded TTS-capable model, Spokenloom queries the model-aware `GET /props?model=...` endpoint. When the server explicitly returns its `voices` array, Spokenloom marks the model as speech-capable and loads those exact voice names. The model name alone is never enough. If `/props` is unavailable or does not return a voice list, capability remains **unknown** and manual model/voice entry remains available.
+
+The provider requests WAV from the common `/v1/audio/speech` route and passes decoded audio into the same MP3/Ogg Opus pipeline. llama.cpp may produce model-specific sample rates and voice names; Spokenloom uses the WAV's audio format rather than assuming every server emits 24 kHz audio. llama.cpp ignores the OpenAI `instructions` field, so Spokenloom disables custom instructions when its TTS metadata is confirmed. Adjustable speed is model-dependent and may be rejected by models that do not support it. Model-specific llama.cpp options such as language, raw phoneme prompts, speaker-reference audio, and extra sampling controls are not exposed in this first compatible-provider layer.
+
+Other compatible servers can be used through the common speech route even when they do not expose optional capability metadata. Their speech support stays **unknown** until the user tests the selected model and voice; Spokenloom does not infer TTS capability from `GET /v1/models` alone.
 
 ### Finding Ollama on another private-network device
 
@@ -164,7 +172,7 @@ Plain HTTP is allowed only for loopback and recognised private-network endpoints
 
 The speech request sends the text being converted to the selected endpoint. With local Ollama, the speech model runs on this PC. With a private-LAN/VPN endpoint, the text goes to that other device. With a public or unclassified HTTPS endpoint, the text goes to the selected external service. Spokenloom does not contact an endpoint until the user configures and checks/enables it.
 
-The current Ollama path requests WAV audio and decodes it in memory into the common audio pipeline. Ollama does not expose adjustable speed or custom instruction text on this speech path, so those controls are disabled when a confirmed Ollama speech model is selected. The common output settings still choose MP3 or Ogg Opus, channels, sample rate and bitrate where supported by the selected encoder.
+The provider requests WAV audio and decodes it in memory into the common audio pipeline. Ollama's speech API currently accepts speed=1 only and does not support custom instruction text, so those controls are disabled for a confirmed Ollama speech model. llama.cpp ignores custom instructions; its speed parameter is model-dependent, so the speed control remains available with an explicit warning. The common output settings still choose MP3 or Ogg Opus, channels, sample rate and bitrate where supported by the selected encoder.
 
 ### Generation speed measurements
 
@@ -173,11 +181,11 @@ Conversion completion reports elapsed time, speech/provider and PCM preparation 
 
 ### Speech-model capability metadata
 
-The discovery layer keeps generic model listing separate from Ollama-specific speech metadata. A model returned by `GET /v1/models` is only a listed model; it is not automatically labelled speech-capable. Ollama's `/api/show` capability and voice fields are parsed independently. Unknown or missing capability metadata stays marked as unknown. The metadata parser has Windows runtime tests; live server querying and the accessible configuration-dialog workflow remain follow-up work.
+The discovery layer keeps generic model listing separate from provider-specific speech metadata. A model returned by `GET /v1/models` is only a listed model; it is not automatically labelled speech-capable. Ollama's `/api/show` capability and voice fields and llama.cpp's model-aware `/props?model=...` voice list are parsed independently. Unknown or missing capability metadata stays marked as unknown. Fake-server runtime tests cover both metadata shapes; live server querying and accessible configuration-dialog acceptance remain separate follow-up work.
 
 
 ### Discovering speech models
 
-Open **File > Configure speech service...** and use **Check service / load models**. Spokenloom queries the configured endpoint's `/v1/models` route and presents the returned identifiers in an editable, keyboard-operable Model selector. It then attempts Ollama's native `/api/show` route for the selected model. A model is labelled speech-capable only when its metadata explicitly reports the `speech` capability. If the service does not expose Ollama metadata, support remains unknown and manual model/voice entry stays available.
+Open **File > Configure speech service...** and use **Check service / load models**. Spokenloom queries the configured endpoint's `/v1/models` route and presents the returned identifiers in an editable, keyboard-operable Model selector. On the Ollama default port it then queries Ollama's native `/api/show` route. On other compatible endpoints it checks for llama.cpp-style `/props?model=...` metadata. A model is labelled speech-capable only when Ollama explicitly reports the `speech` capability or llama.cpp explicitly returns its TTS voice list. If the service provides neither, support remains unknown and manual model/voice entry stays available.
 
-For a confirmed Ollama speech model, Spokenloom loads the reported voices and disables custom instructions and variable-speed controls because the current Ollama speech endpoint does not support those fields. The default voice remains available. The discovery HTTP client has short timeouts, a 2 MiB response cap, HTTPS for remote services, loopback-only plain HTTP, and uses the configured endpoint's saved or currently typed credential.
+For a confirmed Ollama speech model, Spokenloom loads the reported voices and disables custom instructions and variable-speed controls because the current Ollama speech endpoint does not support those fields. For a confirmed llama.cpp model, it loads the server-reported voices and disables custom instructions because llama.cpp ignores that field; speed remains model-dependent. The discovery HTTP client has short timeouts, a 2 MiB response cap, HTTPS for remote services, loopback/private-LAN plain HTTP only, disables redirects, and uses the configured endpoint's saved or currently typed credential.
