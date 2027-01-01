@@ -43,3 +43,23 @@ Run this procedure on a supported Windows machine with NVDA enabled. Repeat it a
 ## Test status
 
 The automated Windows build exercises TXT, DOCX and EPUB extraction and checks corrupt ZIP rejection; Windows IFilter availability for DOC/PDF depends on the runner. It cannot certify NVDA output. Record manual NVDA testing separately before calling an accessibility milestone complete.
+
+
+## Speech service discovery dialog
+
+The **File > Configure speech service...** dialog includes a keyboard-operable **Check service / load models** button and editable Model and Voice combo boxes.
+
+Manual NVDA regression steps:
+
+1. Open the dialog and use Tab / Shift+Tab to reach the Base URL, Check service, Model, Voice, Instructions, speed, API key, and Save controls. Confirm each control has its visible label, correct role and current value.
+2. Move to **Check service / load models** and activate it with Space or Enter. Confirm NVDA announces the checking status and then the result in the polite live region.
+3. With a local Ollama server, confirm the Model selector is populated from the model list. Select a model that reports the `speech` capability and check again. Confirm the Voice selector lists the reported voices and that an available default voice can be selected.
+4. For a confirmed Ollama speech model, verify that variable-speed and custom-instructions controls are disabled and explained by the status text. Do not infer support from a model name alone.
+5. Select an Ollama model that does not report `speech`. Confirm the status says it is not speech-capable and that Save does not enable that model as a speech provider.
+6. Test an OpenAI-compatible service that does not expose Ollama metadata. Confirm the result says capability is unknown, not unsupported, and that manual model/voice entry remains operable.
+7. After a successful check, Tab from the Model selector through Voice to Save. Confirm the check result is retained and saving does not silently restore unsupported controls.
+8. Change the service URL or selected model. Confirm the previous capability result is invalidated, generic controls are re-enabled, and the user is prompted to check again.
+9. Confirm a typed API key is never announced or displayed as plain text. A saved credential must remain in Windows Credential Manager and the key must not appear in ordinary preferences.
+10. Confirm the status message can be reached with the screen reader's object navigation, and that no discovery action requires a mouse.
+
+A passing automated build does not replace these manual NVDA checks. The network discovery uses finite timeouts, but the current Check action runs synchronously in the dialog; assess responsiveness with both a fast local service and an unavailable endpoint.
