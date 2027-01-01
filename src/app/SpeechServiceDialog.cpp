@@ -260,6 +260,11 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 updateCredentialStatus(
                     dialog,
                     trim(getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL)));
+                if (context != nullptr && !context->metadataChecked) {
+                    setDiscoveryStatus(
+                        dialog, *context,
+                        L"The service URL changed. Check the service again to refresh model and voice capabilities.");
+                }
             }
             return FALSE;
 
@@ -272,6 +277,14 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 context->speechCapable = false;
                 context->checkedModel.clear();
                 enableGenericSpeechControls(dialog);
+                SetDlgItemTextW(
+                    dialog,
+                    IDC_SPEECH_SERVICE_DISCOVERY_STATUS,
+                    L"The selected model changed. Check the service again to refresh its speech capabilities.");
+            }
+            if (context != nullptr &&
+                HIWORD(wParam) == CBN_KILLFOCUS &&
+                !context->metadataChecked) {
                 setDiscoveryStatus(
                     dialog, *context,
                     L"The selected model changed. Check the service again to refresh its speech capabilities.");
