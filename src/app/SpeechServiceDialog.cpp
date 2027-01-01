@@ -155,6 +155,11 @@ void populateLocalOllamaServers(
     }
 }
 
+void setDiscoveryStatus(
+    HWND dialog,
+    SpeechServiceDialogContext& context,
+    const std::wstring& message);
+
 constexpr UINT kLocalOllamaScanCompletedMessage = WM_APP + 0x46;
 
 void startLocalOllamaNetworkScan(

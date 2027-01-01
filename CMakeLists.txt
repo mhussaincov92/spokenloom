@@ -520,6 +520,7 @@ target_compile_definitions(SpokenloomCredentialRuntimeProbe PRIVATE
 target_link_libraries(SpokenloomCredentialRuntimeProbe PRIVATE
     advapi32
     winhttp
+    ws2_32
 )
 if(MSVC)
     target_compile_options(SpokenloomCredentialRuntimeProbe PRIVATE

@@ -166,14 +166,18 @@ BEGIN
                     IDC_SPEECH_SERVICE_CLEAR_KEY, "Button",
                     BS_AUTOCHECKBOX | WS_TABSTOP, 112, 322, 400, 16
 
-    LTEXT           "This PC means loopback only. A private LAN/VPN address sends your book text to another device on that private network; it is not automatically an internet service. Public or unclassified hosts require HTTPS and an API key. Network scanning checks only private local IPv4 segments on Ollama port 11434.",
-                    -1, 8, 348, 504, 54
+    LTEXT           "This PC means loopback only. A private LAN/VPN address sends book text to another device; it is not automatically an internet service.",
+                    -1, 8, 348, 504, 18
+    LTEXT           "Public IP addresses and unclassified hosts are treated as remote and require HTTPS plus an API key.",
+                    -1, 8, 370, 504, 18
+    LTEXT           "Local scanning checks only private Wi-Fi/Ethernet IPv4 addresses on Ollama port 11434.",
+                    -1, 8, 392, 504, 18
 
-    LTEXT           "Default local Ollama URL: http://127.0.0.1:11434/v1. Install an Ollama speech model, then use Check service / load models.",
-                    -1, 8, 404, 504, 24
+    LTEXT           "Default Ollama URL: http://127.0.0.1:11434/v1. Install a speech model, then use Check service / load models.",
+                    -1, 8, 414, 504, 26
 
     LTEXT           "Service status: model discovery and speech capability results appear here.",
-                    IDC_SPEECH_SERVICE_DISCOVERY_STATUS, 8, 432, 504, 52
+                    IDC_SPEECH_SERVICE_DISCOVERY_STATUS, 8, 444, 504, 42
 
     DEFPUSHBUTTON   "&Save", IDOK, 404, 496, 52, 20
     PUSHBUTTON      "Cancel", IDCANCEL, 464, 496, 48, 20
