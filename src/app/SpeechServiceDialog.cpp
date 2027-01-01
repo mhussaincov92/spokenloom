@@ -452,7 +452,9 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 setDiscoveryStatus(
                     dialog, *context,
                     L"Found " + std::to_wstring(context->localOllamaServers.size()) +
-                    L" Ollama server(s) on the private network. Select another result "
+                    L" Ollama server(s). " +
+                    getDialogText(dialog, IDC_SPEECH_SERVICE_SCOPE_STATUS) +
+                    L" Select another result "
                     L"from the discovered-server list or check this service.");
             }
         }
@@ -483,9 +485,12 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     dialog,
                     trim(getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL)));
                 if (context != nullptr && !context->metadataChecked) {
+                    const std::wstring scopeText =
+                        getDialogText(dialog, IDC_SPEECH_SERVICE_SCOPE_STATUS);
                     setDiscoveryStatus(
                         dialog, *context,
-                        L"The service URL changed. Check the service again to refresh model and voice capabilities.");
+                        L"Endpoint location: " + scopeText +
+                        L" Check the service again to refresh model and voice capabilities.");
                 }
             }
             return FALSE;
@@ -544,7 +549,9 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                         context->checkedModel.clear();
                         setDiscoveryStatus(
                             dialog, *context,
-                            L"Local Ollama server selected. Check the service to load models and voices.");
+                            L"Local Ollama server selected. " +
+                            getDialogText(dialog, IDC_SPEECH_SERVICE_SCOPE_STATUS) +
+                            L" Check the service to load models and voices.");
                     }
                 }
                 return TRUE;

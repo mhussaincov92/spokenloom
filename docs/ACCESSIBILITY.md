@@ -63,6 +63,11 @@ Manual NVDA regression steps:
 8. Change the service URL or selected model. Confirm the previous capability result is invalidated, generic controls are re-enabled, and the user is prompted to check again.
 9. Confirm a typed API key is never announced or displayed as plain text. A saved credential must remain in Windows Credential Manager and the key must not appear in ordinary preferences.
 10. Confirm the status message can be reached with the screen reader's object navigation, and that no discovery action requires a mouse.
+11. On a PC with Ollama running, open the dialog and confirm NVDA announces that Ollama was found on this PC. Confirm the endpoint-scope text says “This PC”, not “private network”.
+12. Activate **Scan local network** using the keyboard. NVDA should announce that only the current private Wi-Fi/Ethernet IPv4 segment is being checked, then announce the number of servers found or a useful no-results/error message.
+13. Inspect the discovered-server combo. Each entry must clearly distinguish Ollama on this PC from Ollama on a private-network device. Selecting an entry must announce its endpoint scope.
+14. Select a private-network server. Confirm the warning identifies that it is another device and that book text will be sent there. The default action must be No; cancelling must leave the service unchanged.
+15. Enter a public IP or an unclassified hostname. Confirm the scope text calls it remote/unclassified, plain HTTP is rejected, and HTTPS plus an API key are required. Enter a private RFC1918 address and confirm it is identified as private LAN/VPN rather than public internet.
 
 A passing automated build does not replace these manual NVDA checks. The network discovery uses finite timeouts, but the current Check action runs synchronously in the dialog; assess responsiveness with both a fast local service and an unavailable endpoint.
 

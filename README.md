@@ -129,21 +129,42 @@ Spokenloom pins the PDFium Windows x64 package by release URL and SHA-256 digest
 The SAPI 5 speaking-rate slider is available in File > Options. Its documented range is -10 (slowest) through 0 (normal) to +10 (fastest). Speech engines vary in how much audible change each step produces. The value is remembered in the current Windows user profile and applies to SAPI 5 synthesis for both MP3 and Ogg Opus. Windows OneCore currently uses the selected Windows voice's default speaking rate.
 
 
-## OpenAI-compatible speech integration (in development)
+## Ollama and OpenAI-compatible speech services
 
-Spokenloom is adding a model-neutral speech endpoint contract. It accepts a configurable HTTPS base URL, model and voice rather than a built-in model catalogue. Plain HTTP is permitted only for a loopback local service. Requests use WAV output for local format conversion; optional speed is sent only when explicitly enabled because compatible servers do not all support it. API credentials will be stored in Windows Credential Manager, not in the preferences registry. No remote request is made unless the user explicitly enables and selects this provider.
+Spokenloom has a model-neutral speech provider for servers that implement the OpenAI-compatible `/v1/audio/speech` API. It uses the same bounded in-memory audio path as the built-in Windows speech providers and can feed the selected MP3 or Ogg Opus encoder. The response is decoded in memory; compressed-output workflows must not create an intermediate WAV file on disk.
 
+### Ollama on this PC
 
-### Configure a compatible speech service
+The default local Ollama base URL is:
 
-Open **File > Configure speech service...** to enter the base URL, model, voice, optional instructions and optional speed. The current example for a local Kokoro-compatible service is:
+```text
+http://127.0.0.1:11434/v1
+```
 
-- Base URL: `http://127.0.0.1:8880/v1`
-- Model: `kokoro`
-- Voice: `bf_george`
+When **File > Configure speech service...** opens, Spokenloom checks the Ollama listener on this PC at `127.0.0.1:11434`. If it responds, Spokenloom reads its installed model list and offers **Check service / load models**. Leave Model blank to let Spokenloom inspect up to 16 listed models and select the first model whose Ollama `/api/show` metadata explicitly advertises the `speech` capability. Voices are loaded from the same metadata; a reported `default` voice is used when appropriate. A model name by itself is never treated as proof of speech support.
 
-These are example values, not an embedded model or server. Start a compatible local service separately before selecting its voice in Spokenloom. For a remote endpoint, use its HTTPS URL and a provider-issued API key. The key is held in Windows Credential Manager and is not written to the ordinary preferences registry. Spokenloom sends the text being converted to whichever endpoint you select; do not use a remote service for private material unless you trust its data-handling terms.
+Ollama's native `/api/tags` route is used to find installed models, its OpenAI-compatible `/v1/models` route supplies the provider-neutral list, and `/api/show` is used only for Ollama-specific speech capability and voice details. A generic OpenAI-compatible service may not implement `/api/show`; in that case its speech capability remains **unknown**, and manual model and voice entry is available.
 
+### Finding Ollama on another private-network device
+
+The **Scan local network** button is an explicit action. It checks the active Wi-Fi/Ethernet IPv4 segment for Ollama on port 11434. On a network wider than /24, it checks only the /24 slice containing this PC. The scan is capped at 512 candidate addresses and never scans public internet addresses. Ollama must be configured to listen on the network interface for another device to find it; the default Ollama listener is usually loopback-only.
+
+Discovered entries distinguish **Ollama on this PC** from **Ollama on private network**. A private-LAN/VPN endpoint is not automatically an internet service. Before enabling a private-network endpoint, Spokenloom explains that the book text will be sent to another device and asks for confirmation. Other devices that can reach the Ollama listener may also be able to use it, so configure the server's network binding and firewall deliberately.
+
+### Endpoint location, HTTPS and proxy handling
+
+Spokenloom distinguishes four endpoint scopes:
+
+- **Loopback:** the service runs on this PC.
+- **Private network:** a private IPv4 address (RFC1918), private/link-local IPv6 address, or `.local` hostname. This is a LAN/VPN endpoint, not automatically a public internet service.
+- **Public IP:** an internet-routable address.
+- **Unclassified hostname:** a name that Spokenloom cannot positively identify as local. It is treated as remote rather than guessed to be local.
+
+Plain HTTP is allowed only for loopback and recognised private-network endpoints. Public IPs and unclassified hostnames require HTTPS and an API key. API keys are stored in Windows Credential Manager, not in the preferences registry. Loopback and private-network requests connect directly and bypass the system web proxy; genuinely external HTTPS requests retain normal Windows proxy routing. The endpoint-location text is shown in the dialog, and changing the URL refreshes that explanation.
+
+The speech request sends the text being converted to the selected endpoint. With local Ollama, the speech model runs on this PC. With a private-LAN/VPN endpoint, the text goes to that other device. With a public or unclassified HTTPS endpoint, the text goes to the selected external service. Spokenloom does not contact an endpoint until the user configures and checks/enables it.
+
+The current Ollama path requests WAV audio and decodes it in memory into the common audio pipeline. Ollama does not expose adjustable speed or custom instruction text on this speech path, so those controls are disabled when a confirmed Ollama speech model is selected. The common output settings still choose MP3 or Ogg Opus, channels, sample rate and bitrate where supported by the selected encoder.
 
 ### Generation speed measurements
 
