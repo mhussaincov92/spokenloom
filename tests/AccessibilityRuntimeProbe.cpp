@@ -286,8 +286,16 @@ bool checkDialogTabOrder(
         const HWND current = GetDlgItem(dialog, controlIds[index]);
         const HWND expectedNext = GetDlgItem(
             dialog, controlIds[(index + 1U) % count]);
+        const HWND actualNext = current == nullptr
+            ? nullptr
+            : GetNextDlgTabItem(dialog, current, FALSE);
         if (current == nullptr || expectedNext == nullptr ||
-            GetNextDlgTabItem(dialog, current, FALSE) != expectedNext) {
+            actualNext != expectedNext) {
+            std::cerr << "  Tab order mismatch: current control "
+                      << controlIds[index] << ", expected next control "
+                      << controlIds[(index + 1U) % count] << ", actual next control "
+                      << (actualNext == nullptr ? -1 : GetDlgCtrlID(actualNext))
+                      << "\n";
             matches = false;
             break;
         }
@@ -431,6 +439,14 @@ bool runSpeechServiceDialogTemplateAccessibilityTest() {
         L"Check service / load models", UIA_ButtonControlTypeId, TRUE,
         "Speech Service dialog: Check service / load models is a named button.") && passed;
     passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_SCAN_LOCAL,
+        L"Scan local network", UIA_ButtonControlTypeId, TRUE,
+        "Speech Service dialog: local-network scan is a named, keyboard-focusable button.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_SERVICE_LOCAL_SERVERS,
+        L"Discovered local Ollama servers:", UIA_ComboBoxControlTypeId, TRUE,
+        "Speech Service dialog: discovered local Ollama servers has a label and combo-box role.") && passed;
+    passed = inspectMainDialogControl(
         automation, dialog, IDC_SPEECH_SERVICE_MODEL,
         L"Model:", UIA_ComboBoxControlTypeId, TRUE,
         "Speech Service dialog: Model field has its label and combo-box role.") && passed;
@@ -475,7 +491,8 @@ bool runSpeechServiceDialogTemplateAccessibilityTest() {
 
     const int tabOrder[] = {
         IDC_SPEECH_SERVICE_ENABLED, IDC_SPEECH_SERVICE_BASE_URL,
-        IDC_SPEECH_SERVICE_CHECK, IDC_SPEECH_SERVICE_MODEL,
+        IDC_SPEECH_SERVICE_CHECK, IDC_SPEECH_SERVICE_SCAN_LOCAL,
+        IDC_SPEECH_SERVICE_LOCAL_SERVERS, IDC_SPEECH_SERVICE_MODEL,
         IDC_SPEECH_SERVICE_VOICE, IDC_SPEECH_SERVICE_INSTRUCTIONS,
         IDC_SPEECH_SERVICE_SEND_SPEED, IDC_SPEECH_SERVICE_SPEED,
         IDC_SPEECH_SERVICE_API_KEY, IDC_SPEECH_SERVICE_CLEAR_KEY,
@@ -483,7 +500,7 @@ bool runSpeechServiceDialogTemplateAccessibilityTest() {
     };
     passed = checkDialogTabOrder(
         dialog, tabOrder, (sizeof(tabOrder) / sizeof(tabOrder[0])),
-        "Speech Service dialog: Tab moves through provider, URL, check, model, voice, instructions, speed, key, remove-key, Save and Cancel.") && passed;
+        "Speech Service dialog: Tab moves through provider, URL, check, local scan, discovered servers, model, voice, instructions, speed, key, remove-key, Save and Cancel.") && passed;
 
     automation->Release();
     DestroyWindow(dialog);
