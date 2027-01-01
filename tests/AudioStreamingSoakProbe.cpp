@@ -201,6 +201,13 @@ bool runStreamingSoak(
         return false;
     }
 
+    if (memoryMetricsAvailable) {
+        std::uint64_t finalPrivateBytes = 0;
+        if (readPrivateBytes(finalPrivateBytes)) {
+            peakPrivateBytes = (std::max)(peakPrivateBytes, finalPrivateBytes);
+        }
+    }
+
     std::error_code fileError;
     const std::uintmax_t outputBytes = std::filesystem::file_size(
         destination, fileError);
