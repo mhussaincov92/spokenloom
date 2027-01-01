@@ -58,7 +58,7 @@ struct OllamaSpeechCapabilities {
 
 
 // Fetch GET /v1/models from a configured OpenAI-compatible base URL.
-// The base URL must use HTTPS, except HTTP is allowed for loopback hosts.
+// The base URL must use HTTPS unless it is a loopback or private LAN/VPN address.
 [[nodiscard]] bool discoverOpenAiCompatibleModels(
     const std::wstring& baseUrl,
     std::wstring_view apiKey,

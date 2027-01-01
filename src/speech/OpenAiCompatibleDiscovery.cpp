@@ -1,4 +1,5 @@
 #include "OpenAiCompatibleDiscovery.h"
+#include "OpenAiCompatibleRequest.h"
 
 #include <winsock2.h>
 #include <ws2tcpip.h>
@@ -11,6 +12,7 @@
 
 #include <algorithm>
 #include <atomic>
+#include <cstdint>
 #include <limits>
 #include <mutex>
 #include <string>
@@ -276,11 +278,7 @@ private:
     HINTERNET handle_{nullptr};
 };
 
-bool isLoopbackDiscoveryHost(std::wstring host) {
-    std::transform(host.begin(), host.end(), host.begin(),
-        [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
-    return host == L"localhost" || host == L"127.0.0.1" || host == L"::1";
-}
+
 
 bool resolveServiceDiscoveryEndpoint(
     const std::wstring& baseUrl,
@@ -320,8 +318,9 @@ bool resolveServiceDiscoveryEndpoint(
     const bool secure = components.nScheme == INTERNET_SCHEME_HTTPS;
     const bool plainHttp = components.nScheme == INTERNET_SCHEME_HTTP;
     const std::wstring host(components.lpszHostName, components.dwHostNameLength);
-    if (!secure && (!plainHttp || !isLoopbackDiscoveryHost(host))) {
-        error = L"Use HTTPS for remote services. Plain HTTP discovery is allowed only for localhost, 127.0.0.1 or ::1.";
+    const auto networkScope = classifyOpenAiCompatibleHost(host);
+    if (!secure && (!plainHttp || !isLocalOpenAiCompatibleScope(networkScope))) {
+        error = L"Use HTTPS for public or unclassified services. Plain HTTP is allowed for this PC or a private LAN/VPN address.";
         return false;
     }
 
