@@ -299,6 +299,7 @@ These are references for investigation, not dependencies and not code to copy:
 - [x] Add a separate parser for the OpenAI-compatible `/v1/models` list. Model IDs are discoverable without claiming that they support speech.
 - [x] Add an Ollama-specific `/api/show` metadata parser for `capabilities` and `voices`; retain an explicit unknown state when capability metadata is missing.
 - [x] Test speech-capable, non-speech and incomplete metadata fixtures on Windows.
-- [ ] Query model lists and selected-model metadata from the configured service, with timeout, cancellation and credential handling.
-- [ ] Add an accessible Check service action and model/voice selection to the configuration dialog.
-- [ ] Show response formats, speed controls and instructions only when the selected provider/model actually supports them.
+- [x] Query model lists and selected-model metadata from the configured service with bounded response size, short timeouts, URL validation and endpoint-scoped credentials.
+- [x] Add an accessible Check service action and editable model/voice selectors to the configuration dialog.
+- [x] For confirmed Ollama speech models, show available voices and disable unsupported instructions and variable-speed controls; reject a model explicitly marked non-speech.
+- [ ] Add additional provider-specific discovery adapters only when their metadata contracts are documented and testable.

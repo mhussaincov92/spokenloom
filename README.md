@@ -149,3 +149,10 @@ Conversion completion reports elapsed time, speech/provider and PCM preparation 
 ### Speech-model capability metadata
 
 The discovery layer keeps generic model listing separate from Ollama-specific speech metadata. A model returned by `GET /v1/models` is only a listed model; it is not automatically labelled speech-capable. Ollama's `/api/show` capability and voice fields are parsed independently. Unknown or missing capability metadata stays marked as unknown. The metadata parser has Windows runtime tests; live server querying and the accessible configuration-dialog workflow remain follow-up work.
+
+
+### Discovering speech models
+
+Open **File > Configure speech service...** and use **Check service / load models**. Spokenloom queries the configured endpoint's `/v1/models` route and presents the returned identifiers in an editable, keyboard-operable Model selector. It then attempts Ollama's native `/api/show` route for the selected model. A model is labelled speech-capable only when its metadata explicitly reports the `speech` capability. If the service does not expose Ollama metadata, support remains unknown and manual model/voice entry stays available.
+
+For a confirmed Ollama speech model, Spokenloom loads the reported voices and disables custom instructions and variable-speed controls because the current Ollama speech endpoint does not support those fields. The default voice remains available. The discovery HTTP client has short timeouts, a 2 MiB response cap, HTTPS for remote services, loopback-only plain HTTP, and uses the configured endpoint's saved or currently typed credential.

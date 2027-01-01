@@ -1,9 +1,11 @@
 #include "SpeechServiceDialog.h"
 
 #include "SpeechCredentialStore.h"
+#include "LiveRegionAnnouncer.h"
 #include "resource.h"
 
 #include "../speech/OpenAiCompatibleRequest.h"
+#include "../speech/OpenAiCompatibleDiscovery.h"
 
 #include <windows.h>
 
@@ -21,6 +23,12 @@ namespace {
 struct SpeechServiceDialogContext {
     speech::OpenAiCompatibleSpeechSettings* settings{nullptr};
     std::wstring* error{nullptr};
+    LiveRegionAnnouncer discoveryAnnouncer;
+    bool metadataChecked{false};
+    bool speechSupportKnown{false};
+    bool speechCapable{false};
+    std::wstring checkedBaseUrl;
+    std::wstring checkedModel;
 };
 
 std::wstring getDialogText(HWND dialog, int controlId) {
@@ -96,6 +104,67 @@ void updateCredentialStatus(HWND dialog, const std::wstring& baseUrl) {
         statusMessage.c_str());
 }
 
+
+void setDiscoveryStatus(
+    HWND dialog,
+    SpeechServiceDialogContext& context,
+    const std::wstring& message) {
+
+    SetDlgItemTextW(
+        dialog,
+        IDC_SPEECH_SERVICE_DISCOVERY_STATUS,
+        message.c_str());
+    context.discoveryAnnouncer.announce();
+}
+
+void populateEditableCombo(
+    HWND dialog,
+    int controlId,
+    const std::vector<std::wstring>& items,
+    const std::wstring& currentValue) {
+
+    const HWND combo = GetDlgItem(dialog, controlId);
+    if (combo == nullptr) return;
+    SendMessageW(combo, CB_RESETCONTENT, 0, 0);
+    for (const auto& item : items) {
+        SendMessageW(
+            combo,
+            CB_ADDSTRING,
+            0,
+            reinterpret_cast<LPARAM>(item.c_str()));
+    }
+    SetWindowTextW(combo, currentValue.c_str());
+}
+
+std::wstring chooseDefaultVoice(
+    const std::vector<std::wstring>& voices,
+    const std::wstring& currentVoice) {
+
+    if (!currentVoice.empty() &&
+        std::find(voices.begin(), voices.end(), currentVoice) != voices.end()) {
+        return currentVoice;
+    }
+    const auto defaultVoice = std::find(voices.begin(), voices.end(), L"default");
+    if (defaultVoice != voices.end()) return *defaultVoice;
+    return voices.empty() ? currentVoice : voices.front();
+}
+
+void enableGenericSpeechControls(HWND dialog) {
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_SEND_SPEED), TRUE);
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_SPEED_LABEL), TRUE);
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_SPEED), TRUE);
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_INSTRUCTIONS), TRUE);
+}
+
+void applyOllamaSpeechControls(HWND dialog) {
+    CheckDlgButton(dialog, IDC_SPEECH_SERVICE_SEND_SPEED, BST_UNCHECKED);
+    SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_SPEED, L"1.0");
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_SEND_SPEED), FALSE);
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_SPEED_LABEL), FALSE);
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_SPEED), FALSE);
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_INSTRUCTIONS), FALSE);
+}
+
 void showValidationError(HWND dialog, int controlId, const std::wstring& message) {
     MessageBoxW(
         dialog,
@@ -126,6 +195,13 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
             context->error == nullptr) {
             return FALSE;
         }
+
+        context->discoveryAnnouncer.attach(
+            GetDlgItem(dialog, IDC_SPEECH_SERVICE_DISCOVERY_STATUS));
+        SetDlgItemTextW(
+            dialog,
+            IDC_SPEECH_SERVICE_DISCOVERY_STATUS,
+            L"Use Check service / load models to discover available models and, when supported, speech voices.");
 
         const auto& settings = *context->settings;
         CheckDlgButton(
@@ -176,6 +252,119 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 updateCredentialStatus(
                     dialog,
                     trim(getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL)));
+            }
+            return FALSE;
+
+        case IDC_SPEECH_SERVICE_CHECK:
+            if (HIWORD(wParam) == BN_CLICKED) {
+                if (context == nullptr || context->settings == nullptr) {
+                    return TRUE;
+                }
+
+                const std::wstring baseUrl =
+                    trim(getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL));
+                std::wstring model =
+                    trim(getDialogText(dialog, IDC_SPEECH_SERVICE_MODEL));
+                const std::wstring currentVoice =
+                    trim(getDialogText(dialog, IDC_SPEECH_SERVICE_VOICE));
+
+                std::wstring typedKey =
+                    getDialogText(dialog, IDC_SPEECH_SERVICE_API_KEY);
+                SensitiveTextWiper typedKeyWiper(typedKey);
+                std::wstring discoveryKey = typedKey;
+                SensitiveTextWiper discoveryKeyWiper(discoveryKey);
+                if (discoveryKey.empty()) {
+                    std::wstring credentialError;
+                    (void)loadSpeechApiKey(baseUrl, discoveryKey, credentialError);
+                }
+
+                setDiscoveryStatus(
+                    dialog, *context,
+                    L"Checking the service and loading its model list...");
+                context->metadataChecked = false;
+                context->speechSupportKnown = false;
+                context->speechCapable = false;
+                context->checkedBaseUrl.clear();
+                context->checkedModel.clear();
+                enableGenericSpeechControls(dialog);
+
+                std::vector<std::wstring> modelIds;
+                std::wstring discoveryError;
+                if (!speech::discoverOpenAiCompatibleModels(
+                        baseUrl, discoveryKey, modelIds, discoveryError)) {
+                    setDiscoveryStatus(
+                        dialog, *context,
+                        L"Service discovery failed. " + discoveryError);
+                    return TRUE;
+                }
+
+                const std::wstring previousModel = model;
+                if (model.empty() && !modelIds.empty()) model = modelIds.front();
+                populateEditableCombo(
+                    dialog, IDC_SPEECH_SERVICE_MODEL, modelIds, model);
+
+                if (model.empty()) {
+                    setDiscoveryStatus(
+                        dialog, *context,
+                        modelIds.empty()
+                            ? L"The service responded, but it did not list any installed models."
+                            : L"The service responded and its model list was loaded. Select or enter a model.");
+                    return TRUE;
+                }
+
+                speech::OllamaSpeechCapabilities capabilities;
+                std::wstring capabilityError;
+                const bool metadataLoaded = speech::queryOllamaSpeechCapabilities(
+                    baseUrl, model, discoveryKey, capabilities, capabilityError);
+
+                if (!metadataLoaded) {
+                    const std::wstring status =
+                        L"Model list loaded (" + std::to_wstring(modelIds.size()) +
+                        L" models). Ollama-specific speech capabilities were not available. "
+                        L"Support remains unknown; you can enter a model and voice manually. " +
+                        capabilityError;
+                    setDiscoveryStatus(dialog, *context, status);
+                    return TRUE;
+                }
+
+                context->metadataChecked = true;
+                context->speechSupportKnown = capabilities.speechSupportKnown;
+                context->speechCapable = capabilities.speechCapable;
+                context->checkedBaseUrl = baseUrl;
+                context->checkedModel = model;
+
+                if (!capabilities.speechSupportKnown) {
+                    setDiscoveryStatus(
+                        dialog, *context,
+                        L"Model list loaded. This response did not explicitly report speech capability. "
+                        L"Spokenloom will keep support marked as unknown rather than guessing.");
+                    return TRUE;
+                }
+
+                if (!capabilities.speechCapable) {
+                    setDiscoveryStatus(
+                        dialog, *context,
+                        L"This model does not advertise speech capability. Choose a speech model before enabling this provider.");
+                    return TRUE;
+                }
+
+                const std::wstring selectedVoice =
+                    chooseDefaultVoice(capabilities.voices, currentVoice);
+                populateEditableCombo(
+                    dialog, IDC_SPEECH_SERVICE_VOICE,
+                    capabilities.voices, selectedVoice);
+                applyOllamaSpeechControls(dialog);
+
+                const std::wstring voiceSummary = capabilities.voices.empty()
+                    ? L"No voice list was supplied; the service's default voice remains available."
+                    : std::to_wstring(capabilities.voices.size()) +
+                        L" voices loaded. Choose one from the Voice selector.";
+                setDiscoveryStatus(
+                    dialog, *context,
+                    L"Ollama confirms this is a speech-capable model. WAV and PCM output are supported. "
+                    L"Adjustable speed and custom instructions are not supported by this model. " +
+                    voiceSummary);
+                return TRUE;
             }
             return FALSE;
 
@@ -237,6 +426,30 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
 
             speech::OpenAiCompatibleEndpoint endpoint;
             std::wstring endpointError;
+            const bool sameCheckedModel =
+                context->metadataChecked &&
+                context->checkedBaseUrl == proposed.baseUrl &&
+                context->checkedModel == proposed.model;
+            if (proposed.enabled &&
+                sameCheckedModel &&
+                context->speechSupportKnown &&
+                !context->speechCapable) {
+                showValidationError(
+                    dialog,
+                    IDC_SPEECH_SERVICE_MODEL,
+                    L"The selected model does not advertise speech capability. Choose a speech-capable model and check the service again.");
+                return TRUE;
+            }
+            if (proposed.enabled &&
+                sameCheckedModel &&
+                context->speechSupportKnown &&
+                context->speechCapable) {
+                // Ollama's speech endpoint currently accepts speed=1 only
+                // and does not support custom instruction text.
+                proposed.sendSpeed = false;
+                proposed.speed = 1.0;
+                proposed.instructions.clear();
+            }
             if (proposed.enabled) {
                 if (proposed.model.empty()) {
                     showValidationError(
@@ -246,7 +459,11 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     wipe(typedApiKey);
                     return TRUE;
                 }
-                if (proposed.voice.empty()) {
+                if (proposed.voice.empty() &&
+                    sameCheckedModel && context->speechSupportKnown &&
+                    context->speechCapable) {
+                    proposed.voice = L"default";
+                } else if (proposed.voice.empty()) {
                     showValidationError(
                         dialog,
                         IDC_SPEECH_SERVICE_VOICE,
