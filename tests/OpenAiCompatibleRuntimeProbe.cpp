@@ -535,8 +535,8 @@ int main() {
     try {
         winrt::init_apartment(winrt::apartment_type::multi_threaded);
     } catch (const winrt::hresult_error& exception) {
-        std::cerr << "FAIL: Could not initialise WinRT for metadata tests: "
-                  << exception.message().c_str() << "\\n";
+        (void)exception;
+        std::cerr << "FAIL: Could not initialise WinRT for metadata tests.\n";
         return 1;
     }
 
