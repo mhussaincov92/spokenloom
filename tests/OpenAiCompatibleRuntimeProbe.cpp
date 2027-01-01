@@ -249,9 +249,13 @@ private:
 
 class FakeDiscoveryServer final {
 public:
-    FakeDiscoveryServer(std::string modelsResponse, std::string showResponse)
+    FakeDiscoveryServer(
+        std::string modelsResponse,
+        std::string showResponse,
+        std::string propsResponse = "{}")
         : modelsResponse_(std::move(modelsResponse)),
-          showResponse_(std::move(showResponse)) {
+          showResponse_(std::move(showResponse)),
+          propsResponse_(std::move(propsResponse)) {
 
         listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (listener_ == INVALID_SOCKET) return;
@@ -261,7 +265,7 @@ public:
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
         if (bind(listener_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 ||
-            listen(listener_, 2) != 0) {
+            listen(listener_, 3) != 0) {
             closesocket(listener_);
             listener_ = INVALID_SOCKET;
             return;
@@ -275,7 +279,7 @@ public:
         }
 
         port_ = ntohs(address.sin_port);
-        worker_ = std::thread([this]() { serveTwoRequests(); });
+        worker_ = std::thread([this]() { serveThreeRequests(); });
     }
 
     ~FakeDiscoveryServer() {
@@ -306,8 +310,8 @@ public:
     }
 
 private:
-    void serveTwoRequests() {
-        for (int requestIndex = 0; requestIndex < 2; ++requestIndex) {
+    void serveThreeRequests() {
+        for (int requestIndex = 0; requestIndex < 3; ++requestIndex) {
             SOCKET client = accept(listener_, nullptr, nullptr);
             if (client == INVALID_SOCKET) return;
 
@@ -373,7 +377,9 @@ private:
             }
 
             const std::string& responseBody =
-                requestPath == "/v1/models" ? modelsResponse_ : showResponse_;
+                requestPath == "/v1/models" ? modelsResponse_ :
+                requestPath.rfind("/props", 0) == 0 ? propsResponse_ :
+                showResponse_;
             const std::string responseHeaders =
                 "HTTP/1.1 200 OK\r\n"
                 "Content-Type: application/json\r\n" +
@@ -392,6 +398,7 @@ private:
     unsigned short port_{0};
     std::string modelsResponse_;
     std::string showResponse_;
+    std::string propsResponse_;
     std::thread worker_;
     mutable std::mutex mutex_;
     std::vector<std::string> requestPaths_;
@@ -433,9 +440,42 @@ bool runOpenAiCompatibleRuntimeTests() {
             spokenloom::speech::OpenAiCompatibleNetworkScope::UnclassifiedHost),
         "Public and unclassified endpoints require an API key.") && passed;
     {
+        spokenloom::speech::LlamaCppSpeechCapabilities capabilities;
+        std::wstring error;
+        const bool parsed = spokenloom::speech::parseLlamaCppSpeechCapabilities(
+            R"json({"default_generation_settings":{},"voices":["speaker-1"]})json",
+            capabilities,
+            error);
+        passed = check(
+            parsed && capabilities.metadataAvailable &&
+                capabilities.speechSupportKnown &&
+                capabilities.speechCapable &&
+                capabilities.voices.size() == 1U,
+            "llama.cpp /props marks speech capability only when it explicitly returns TTS voices.") && passed;
+
+        const bool unknownParsed = spokenloom::speech::parseLlamaCppSpeechCapabilities(
+            R"json({"default_generation_settings":{},"modalities":["text"]})json",
+            capabilities,
+            error);
+        passed = check(
+            unknownParsed && capabilities.metadataAvailable &&
+                !capabilities.speechSupportKnown && !capabilities.speechCapable,
+            "llama.cpp metadata without a voice list leaves speech capability unknown.") && passed;
+
+        const bool malformedRejected = !spokenloom::speech::parseLlamaCppSpeechCapabilities(
+            R"json({"voices":"not-an-array"})json",
+            capabilities,
+            error);
+        passed = check(
+            malformedRejected,
+            "Malformed llama.cpp voice metadata is rejected safely.") && passed;
+    }
+
+    {
         FakeDiscoveryServer server(
             R"json({"object":"list","data":[{"id":"phonon"},{"id":"gemma4:e2b"}]})json",
-            R"json({"capabilities":["completion","speech"],"voices":["default","Zoey","Freya"]})json");
+            R"json({"capabilities":["completion","speech"],"voices":["default","Zoey","Freya"]})json",
+            R"json({"voices":["female","male","default"]})json");
         passed = check(
             server.valid(),
             "Create a local fake model-discovery endpoint.") && passed;
@@ -461,15 +501,28 @@ bool runOpenAiCompatibleRuntimeTests() {
                     capabilities.voices.size() == 3U,
                 "The live discovery client reads Ollama speech capability and voices from POST /api/show.") && passed;
 
+            spokenloom::speech::LlamaCppSpeechCapabilities llamaCapabilities;
+            const bool llamaInspected =
+                spokenloom::speech::queryLlamaCppSpeechCapabilities(
+                    baseUrl, L"phonon", L"", llamaCapabilities, discoveryError);
+            passed = check(
+                llamaInspected &&
+                    llamaCapabilities.metadataAvailable &&
+                    llamaCapabilities.speechSupportKnown &&
+                    llamaCapabilities.speechCapable &&
+                    llamaCapabilities.voices.size() == 3U,
+                "The llama.cpp-compatible discovery client reads the model's explicit TTS voices from GET /props.") && passed;
+
             const auto paths = server.requestPaths();
             const auto bodies = server.requestBodies();
             passed = check(
-                paths.size() == 2U &&
+                paths.size() == 3U &&
                     paths[0] == "/v1/models" &&
                     paths[1] == "/api/show" &&
-                    bodies.size() == 2U &&
+                    paths[2] == "/props?model=phonon" &&
+                    bodies.size() == 3U &&
                     bodies[1].find(R"json("model":"phonon")json") != std::string::npos,
-                "Model discovery uses the expected routes and sends the selected model to Ollama.") && passed;
+                "Compatible model discovery uses /v1/models, Ollama /api/show and model-aware llama.cpp /props.") && passed;
         }
     }
 
