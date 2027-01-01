@@ -1,5 +1,6 @@
 #include <windows.h>
 
+#include <cstddef>
 #include <cstdint>
 #include <exception>
 #include <filesystem>
@@ -383,7 +384,7 @@ bool runArchiveEntryLimitCase(
 
     const auto acceptedArchive = makeZip(entries);
     if (acceptedArchive.empty() || !writeBytes(path, acceptedArchive)) {
-        std::cerr << "FAIL: could not create the 50,000-entry ZIP fixture.\\n";
+        std::cerr << "FAIL: could not create the 50,000-entry ZIP fixture.\n";
         return false;
     }
 
@@ -393,11 +394,11 @@ bool runArchiveEntryLimitCase(
         text.find(L"Spokenloom document mutation seed.") == std::wstring::npos) {
         std::cerr << "FAIL: the importer rejected a DOCX package at its "
                      "50,000-entry limit: "
-                  << error << "\\n";
+                  << error << "\n";
         return false;
     }
     ++accepted;
-    std::cout << "PASS: a ZIP package with exactly 50,000 entries was accepted.\\n";
+    std::cout << "PASS: a ZIP package with exactly 50,000 entries was accepted.\n";
 
     entries.emplace_back(
         "payload/entry-" + std::to_string(kMaximumEntryCount) + ".bin",
@@ -405,7 +406,7 @@ bool runArchiveEntryLimitCase(
     const auto rejectedArchive = makeZip(entries);
     if (entries.size() != kExcessEntryCount ||
         rejectedArchive.empty() || !writeBytes(path, rejectedArchive)) {
-        std::cerr << "FAIL: could not create the 50,001-entry ZIP fixture.\\n";
+        std::cerr << "FAIL: could not create the 50,001-entry ZIP fixture.\n";
         return false;
     }
 
@@ -415,13 +416,13 @@ bool runArchiveEntryLimitCase(
         error.find("excessive number of entries") == std::string::npos) {
         std::cerr << "FAIL: the importer did not reject a ZIP package above "
                      "its 50,000-entry limit: "
-                  << error << "\\n";
+                  << error << "\n";
         return false;
     }
 
     ++rejected;
     std::cout << "PASS: a ZIP package with 50,001 entries was rejected at the "
-                 "archive-entry limit.\\n";
+                 "archive-entry limit.\n";
     return true;
 }
 
@@ -436,7 +437,7 @@ bool runXmlEntrySizeLimitCase(
         !patchCentralDirectoryUncompressedSize(
             archive, "word/document.xml", kExcessXmlEntryBytes) ||
         !writeBytes(path, archive)) {
-        std::cerr << "FAIL: could not create the oversized XML metadata fixture.\\n";
+        std::cerr << "FAIL: could not create the oversized XML metadata fixture.\n";
         return false;
     }
 
@@ -447,13 +448,13 @@ bool runXmlEntrySizeLimitCase(
             std::string::npos) {
         std::cerr << "FAIL: the importer did not reject an XML entry declared "
                      "larger than 128 MiB before extraction: "
-                  << error << "\\n";
+                  << error << "\n";
         return false;
     }
 
     ++rejected;
     std::cout << "PASS: an XML entry declared as 128 MiB + 1 byte was rejected "
-                 "before extraction.\\n";
+                 "before extraction.\n";
     return true;
 }
 } // namespace
