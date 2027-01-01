@@ -68,4 +68,9 @@ A passing automated build does not replace these manual NVDA checks. The network
 
 ### Automated main-dialog UI Automation
 
-The Windows accessibility runtime test now instantiates the same `IDD_MAIN_CONTENT` dialog resource used by the application. The initial run exposed an important naming defect: the progress bar inherited the dynamic percentage label as its UIA name. The dialog resource has been reordered so “Conversion progress:” immediately precedes the progress bar; the probe checks the bar retains that name as the percentage changes. The fixed resource is awaiting repeat Windows validation. This check does not replace the manual NVDA regression checklist above.
+The Windows accessibility runtime test now instantiates the same `IDD_MAIN_CONTENT` dialog resource used by the application. The initial run exposed an important naming defect: the progress bar inherited the dynamic percentage label as its UIA name. The dialog resource has been reordered so “Conversion progress:” immediately precedes the progress bar; the probe checks the bar retains that name as the percentage changes. Run #161 passed the corrected UIA assertions on Windows Server 2022 and `windows-latest`, including changing the percentage to 75% while confirming the progress bar keeps its descriptive name. This check does not replace the manual NVDA regression checklist above.
+
+
+### Options and Speech Service dialog UIA tests
+
+The runtime probe now also instantiates the real Options and Speech Service dialog resources. It checks control names and roles, keyboard Tab sequences, and that the API-key editor is identified as a password by both UI Automation and the native `ES_PASSWORD` style. These new assertions await Windows validation. They do not save preferences, enter a credential, or contact a speech service. Manual NVDA review is still required.

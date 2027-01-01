@@ -76,7 +76,9 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - Inject write failures, disk-full conditions, access-denied paths, cancellation during each pipeline stage, and finalisation errors.
 - [x] Independently decode the three generated MP3 variants (48 kHz mono, 44.1 kHz stereo, 32 kHz mono) through the Windows Media Foundation Source Reader. Validate 16-bit PCM subtype/bit depth, sample rate, channel count, plausible duration, end-of-stream and non-silent content (run #155 on both Windows runners).
 - [ ] Independently decode/inspect Ogg Opus with a separate decoder/player and confirm failed or cancelled outputs are removed or clearly marked incomplete.
-- [ ] Validate the new real-main-dialog accessibility probe on both Windows runners: UIA names/roles/focusability, visible Tab order, and hidden-editor Tab skipping. The test compiles the production dialog resource without launching the full app; manual NVDA review remains required.
+- [x] Validate the real-main-dialog accessibility probe on both Windows runners: UIA names/roles/focusability, visible Tab order, hidden-editor Tab skipping, and progress-bar name stability when percentage changes (run #161). The test instantiates the production dialog resource without launching the full app.
+- [ ] Validate the Options and Speech Service dialog UIA/Tab-order checks on both Windows runners, including UIA and native password masking for the API-key editor.
+- [ ] Perform the manual NVDA review in `docs/ACCESSIBILITY.md`; automated UIA checks do not validate speech output or the screen-reader user's experience.
 
 ### 3. Speech-provider failure tests
 
@@ -100,17 +102,21 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ## Current validation status
 
-**Latest full Windows battery — passed (2027-01-01, run [53143395859](https://github.com/mhussaincov92/spokenloom/actions/runs/53143395859)):**
+**Latest full Windows battery — passed (2027-01-01, run [53146610336](https://github.com/mhussaincov92/spokenloom/actions/runs/53146610336)):**
 
 - Windows Server 2022 and `windows-latest`: configuration and full application/probe build passed.
-- Full CTest inventory: **15/15 passed on each runner**, including the MP3 Source Reader decode and deterministic accessibility regression.
-- `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners after their normal CTest invocation.
-- The importer accepted exactly 50,000 ZIP entries, rejected 50,001, and rejected an XML entry declared as 128 MiB + 1 byte before extraction. All three cases passed in the normal mutation run and all three repeat passes on both runners.
-- The MP3 runtime probe independently decoded the 48 kHz mono, 44.1 kHz stereo and 32 kHz mono outputs through Windows Media Foundation to 16-bit PCM, checking format, plausible duration, end-of-stream and non-silent samples.
-- The soak log correctly reported **15 minutes** through MP3 and 15 minutes through Ogg Opus per invocation. Each repeat confirmed abort cleanup; private-memory growth stayed below the 64 MiB ceiling.
+- Full CTest inventory: **15/15 passed on each runner**, including the real main-dialog UIA test, MP3 Source Reader decode and deterministic live-region fallback.
+- `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners.
+- The importer accepted exactly 50,000 ZIP entries, rejected 50,001, and rejected an XML entry declared as 128 MiB + 1 byte before extraction; all checks passed in the normal mutation run and all three repeats.
+- The real `IDD_MAIN_CONTENT` dialog exposed the expected names and roles for the voice selector, editor, Create/Cancel buttons, progress label/bar, percentage and status text. The test confirmed the progress bar retained “Conversion progress:” when percentage text changed to 75%.
+- The visible-editor Tab cycle and hidden-editor Tab skipping both passed.
+- The MP3 runtime probe independently decoded 48 kHz mono, 44.1 kHz stereo and 32 kHz mono output to 16-bit PCM, checking format, plausible duration, EOF and non-silent samples.
+- The soak reported 15 minutes per encoder, verified abort cleanup and stayed below the 64 MiB private-memory-growth ceiling.
 - No artifacts were uploaded.
 
-The deterministic live-region fallback regression injects `CO_E_NOTINITIALIZED` at property-service activation and verifies the real MSAA `EVENT_OBJECT_NAMECHANGE` event. It passed on both runners in runs #148, #154 and #155.
+The deterministic live-region fallback injects `CO_E_NOTINITIALIZED` at property-service activation and verifies the real MSAA `EVENT_OBJECT_NAMECHANGE` event. It passed on both runners in runs #148, #154, #155 and #161.
+
+The new Options and Speech Service dialog tests have since been added to the feature branch but have **not** yet been validated. They inspect UIA names/roles and keyboard Tab sequences; the API-key field must be reported as a password by both UIA and native window style. They do not save settings or contact a service.
 
 The validation used a temporary draft PR and disposable validation branches; it was not merged into `main`. The workflow uploads no artifacts. Results certify the tested Windows x64 runners only. They do not certify native ARM64 behaviour, playback in every common player, hands-on NVDA operation, or the user's actual local speech service.
 
@@ -124,6 +130,6 @@ A clean test run is evidence for the scenarios it executed. It does not replace 
 ### Main-dialog accessibility findings and follow-up
 
 - First real-resource run [#157](https://github.com/mhussaincov92/spokenloom/actions/runs/53145161046) compiled and launched the production main-dialog template on both runners. It confirmed the visible Tab order and hidden-editor skipping, and confirmed button, label, status and percentage exposure. Its initial name assertions failed because the voice/editor labels include their visible colon characters and because the progress bar was incorrectly named “0% complete”.
-- The main resource has been reordered so the descriptive “Conversion progress:” static label immediately precedes the progress bar, while the dynamic percentage is placed after the bar. The test now checks that changing the percentage to 75% does not rename the progress bar. This correction is implemented but awaits the next Windows validation.
+- The main resource now places the descriptive “Conversion progress:” static label immediately before the progress bar and the percentage after it. Run #161 passed on both runners and confirmed that changing the percentage to 75% does not rename the bar.
 - The Windows UIA probe reported the progress control's `IsKeyboardFocusable` property as true on both runners, although it is not in the dialog's Tab-stop sequence; the probe checks both properties separately.
 - Manual NVDA testing remains necessary. UIA property assertions cannot confirm pronunciation, announcement timing, browse/focus mode experience, or actual speech output.
