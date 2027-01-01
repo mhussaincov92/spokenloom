@@ -537,6 +537,37 @@ bool runOpenAiCompatibleRuntimeTests() {
     }
 
     {
+        const std::wstring remoteBaseUrl = L"https://speech.example.com/v1";
+        std::vector<std::wstring> models;
+        spokenloom::speech::OllamaSpeechCapabilities ollamaCapabilities;
+        spokenloom::speech::LlamaCppSpeechCapabilities llamaCapabilities;
+        std::wstring discoveryError;
+
+        const bool modelListBlocked =
+            !spokenloom::speech::discoverOpenAiCompatibleModels(
+                remoteBaseUrl, L"", models, discoveryError) &&
+            discoveryError.find(L"API key") != std::wstring::npos;
+        discoveryError.clear();
+
+        const bool ollamaMetadataBlocked =
+            !spokenloom::speech::queryOllamaSpeechCapabilities(
+                remoteBaseUrl, L"speech-model", L"",
+                ollamaCapabilities, discoveryError) &&
+            discoveryError.find(L"API key") != std::wstring::npos;
+        discoveryError.clear();
+
+        const bool llamaMetadataBlocked =
+            !spokenloom::speech::queryLlamaCppSpeechCapabilities(
+                remoteBaseUrl, L"speech-model", L"",
+                llamaCapabilities, discoveryError) &&
+            discoveryError.find(L"API key") != std::wstring::npos;
+
+        passed = check(
+            modelListBlocked && ollamaMetadataBlocked && llamaMetadataBlocked,
+            "Remote model-list, Ollama and llama.cpp discovery all require an API key before connecting.") && passed;
+    }
+
+    {
         FakeSpeechServer server;
         passed = check(
             server.valid(),
