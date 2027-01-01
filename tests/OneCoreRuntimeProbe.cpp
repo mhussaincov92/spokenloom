@@ -73,11 +73,12 @@ int main() {
     winrt::uninit_apartment();
 
     if (voices.empty()) {
-        std::cout << "SKIP: this Windows runner has no installed OneCore speech voices.";
         if (!discoveryError.empty()) {
-            std::wcout << L" " << discoveryError;
+            std::wcerr << L"FAIL: OneCore voice discovery failed: "
+                       << discoveryError << L"\n";
+            return 1;
         }
-        std::cout << "\n";
+        std::cout << "SKIP: this Windows runner has no installed OneCore speech voices.\n";
         return 0;
     }
 
