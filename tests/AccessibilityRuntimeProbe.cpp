@@ -11,6 +11,7 @@
 namespace {
 
 std::atomic<bool> g_liveRegionEventReceived{false};
+std::atomic<bool> g_msaaFallbackEventReceived{false};
 HWND g_expectedStatusControl = nullptr;
 
 void CALLBACK winEventCallback(
@@ -21,11 +22,15 @@ void CALLBACK winEventCallback(
     LONG childId,
     DWORD,
     DWORD) {
-    if (event == EVENT_OBJECT_LIVEREGIONCHANGED &&
-        window == g_expectedStatusControl &&
-        objectId == OBJID_CLIENT &&
-        childId == CHILDID_SELF) {
+    if (window != g_expectedStatusControl ||
+        objectId != OBJID_CLIENT ||
+        childId != CHILDID_SELF) {
+        return;
+    }
+    if (event == EVENT_OBJECT_LIVEREGIONCHANGED) {
         g_liveRegionEventReceived.store(true);
+    } else if (event == EVENT_OBJECT_NAMECHANGE) {
+        g_msaaFallbackEventReceived.store(true);
     }
 }
 
@@ -266,8 +271,50 @@ int main() {
         !announcer.enabled(),
         "The live-region accessibility property is released on detach.") && passed;
 
+    if (ownsComApartment) {
+        // Force IAccPropServices creation to fail with CO_E_NOTINITIALIZED.
+        // attach() must retain the HWND so announce() can use its MSAA fallback.
+        CoUninitialize();
+        spokenloom::app::LiveRegionAnnouncer fallbackAnnouncer;
+        const bool fallbackAttached = fallbackAnnouncer.attach(status);
+        g_expectedStatusControl = status;
+        g_msaaFallbackEventReceived.store(false);
+        HWINEVENTHOOK fallbackHook = SetWinEventHook(
+            EVENT_OBJECT_NAMECHANGE,
+            EVENT_OBJECT_NAMECHANGE,
+            nullptr,
+            winEventCallback,
+            GetCurrentProcessId(),
+            GetCurrentThreadId(),
+            WINEVENT_OUTOFCONTEXT);
+        fallbackAnnouncer.announce();
+        if (fallbackHook != nullptr) {
+            const ULONGLONG deadline = GetTickCount64() + 1000U;
+            while (!g_msaaFallbackEventReceived.load() &&
+                   GetTickCount64() < deadline) {
+                MSG message{};
+                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                    TranslateMessage(&message);
+                    DispatchMessageW(&message);
+                }
+                Sleep(10);
+            }
+            UnhookWinEvent(fallbackHook);
+        }
+        passed = check(
+            !fallbackAttached,
+            "UI Automation live-region setup reports failure when COM is unavailable.") && passed;
+        passed = check(
+            fallbackHook != nullptr && g_msaaFallbackEventReceived.load(),
+            "MSAA name-change fallback still announces the status control without COM.") && passed;
+        fallbackAnnouncer.detach();
+    } else {
+        passed = check(
+            true,
+            "MSAA fallback setup skipped because this thread did not own its COM apartment.") && passed;
+    }
+
     DestroyWindow(parent);
-    if (ownsComApartment) CoUninitialize();
 
     if (!passed) return 1;
     std::cout << "PASS: accessibility live-region tests succeeded.\n";
