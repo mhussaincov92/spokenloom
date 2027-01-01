@@ -213,13 +213,19 @@ private:
         const std::string statusText =
             responseStatus_ == 200U ? "200 OK" :
             responseStatus_ == 401U ? "401 Unauthorized" :
+            responseStatus_ == 302U ? "302 Found" :
             "500 Test Failure";
         const std::string responseBody =
             responseStatus_ == 200U
                 ? std::string(reinterpret_cast<const char*>(wav_.data()), wav_.size())
                 : "test error";
+        const std::string redirectHeader =
+            responseStatus_ == 302U
+                ? "Location: http://127.0.0.1:1/redirected\r\n"
+                : "";
         const std::string responseHeaders =
             "HTTP/1.1 " + statusText + "\r\n" +
+            redirectHeader +
             "Content-Type: audio/wav\r\n" +
             "Content-Length: " + std::to_string(responseBody.size()) + "\r\n" +
             "Connection: close\r\n\r\n";
@@ -414,6 +420,18 @@ bool runOpenAiCompatibleRuntimeTests() {
     if (WSAStartup(MAKEWORD(2, 2), &winsock) != 0) return false;
 
     bool passed = true;
+    passed = check(
+        !spokenloom::speech::requiresOpenAiCompatibleApiKey(
+            spokenloom::speech::OpenAiCompatibleNetworkScope::Loopback) &&
+        !spokenloom::speech::requiresOpenAiCompatibleApiKey(
+            spokenloom::speech::OpenAiCompatibleNetworkScope::PrivateNetwork),
+        "Loopback and private LAN/VPN endpoints may be used without an API key.") && passed;
+    passed = check(
+        spokenloom::speech::requiresOpenAiCompatibleApiKey(
+            spokenloom::speech::OpenAiCompatibleNetworkScope::PublicNetwork) &&
+        spokenloom::speech::requiresOpenAiCompatibleApiKey(
+            spokenloom::speech::OpenAiCompatibleNetworkScope::UnclassifiedHost),
+        "Public and unclassified endpoints require an API key.") && passed;
     {
         FakeDiscoveryServer server(
             R"json({"object":"list","data":[{"id":"phonon"},{"id":"gemma4:e2b"}]})json",
@@ -522,6 +540,33 @@ bool runOpenAiCompatibleRuntimeTests() {
             passed = check(
                 progressCharacters.load() > 0U,
                 "Text progress is reported after a rendered segment.") && passed;
+        }
+    }
+
+    {
+        FakeSpeechServer server(302U);
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"af_heart";
+
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Do not forward this text to a redirect target.",
+                request, sink, std::stop_token{}, error);
+            passed = check(
+                !generated && error.find("302") != std::string::npos,
+                "Speech requests reject HTTP redirects without following the Location header.") && passed;
         }
     }
 
