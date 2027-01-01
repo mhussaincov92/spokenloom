@@ -47,7 +47,7 @@ jobs:
         run: cmake --build build --config Release --target SpokenloomMp3RuntimeProbe
 
       - name: Run Media Foundation MP3 runtime probe
-        run: .\\build\\Release\\SpokenloomMp3RuntimeProbe.exe
+        run: .\build\Release\SpokenloomMp3RuntimeProbe.exe
 
   opus-runtime-windows-2022:
     name: Ogg Opus runtime test (Windows Server 2022)
@@ -64,7 +64,7 @@ jobs:
         run: cmake --build build --config Release --target SpokenloomOpusRuntimeProbe
 
       - name: Run Ogg Opus runtime tests
-        run: .\\build\\Release\\SpokenloomOpusRuntimeProbe.exe
+        run: .\build\Release\SpokenloomOpusRuntimeProbe.exe
 
   document-reader-windows-2022:
     name: Document reader runtime test (Windows Server 2022)
