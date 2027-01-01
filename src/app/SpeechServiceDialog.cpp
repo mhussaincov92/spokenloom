@@ -249,9 +249,35 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
         switch (LOWORD(wParam)) {
         case IDC_SPEECH_SERVICE_BASE_URL:
             if (HIWORD(wParam) == EN_KILLFOCUS) {
+                if (context != nullptr) {
+                    context->metadataChecked = false;
+                    context->speechSupportKnown = false;
+                    context->speechCapable = false;
+                    context->checkedBaseUrl.clear();
+                    context->checkedModel.clear();
+                    enableGenericSpeechControls(dialog);
+                    setDiscoveryStatus(
+                        dialog, *context,
+                        L"The service URL changed. Check the service again to refresh model and voice capabilities.");
+                }
                 updateCredentialStatus(
                     dialog,
                     trim(getDialogText(dialog, IDC_SPEECH_SERVICE_BASE_URL)));
+            }
+            return FALSE;
+
+        case IDC_SPEECH_SERVICE_MODEL:
+            if (context != nullptr &&
+                (HIWORD(wParam) == CBN_SELCHANGE ||
+                 HIWORD(wParam) == CBN_KILLFOCUS)) {
+                context->metadataChecked = false;
+                context->speechSupportKnown = false;
+                context->speechCapable = false;
+                context->checkedModel.clear();
+                enableGenericSpeechControls(dialog);
+                setDiscoveryStatus(
+                    dialog, *context,
+                    L"The selected model changed. Check the service again to refresh its speech capabilities.");
             }
             return FALSE;
 

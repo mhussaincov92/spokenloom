@@ -10,6 +10,7 @@
 #include <limits>
 #include <string>
 #include <cwctype>
+#include <cwchar>
 
 namespace spokenloom::speech {
 namespace {
