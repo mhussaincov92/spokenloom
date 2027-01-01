@@ -458,14 +458,6 @@ bool WindowsOneCoreSpeechProvider::generate(
         ONECORE_TRACE("generate entered; initialising WinRT apartment");
         WinRtApartment apartment;
         ONECORE_TRACE("WinRT apartment ready");
-        MediaFoundationSession mediaFoundation;
-        if (FAILED(mediaFoundation.result())) {
-            error = hresultMessage(
-                "Starting Media Foundation for Windows OneCore audio",
-                mediaFoundation.result());
-            return false;
-        }
-
         ONECORE_TRACE("calling SpeechSynthesizer::AllVoices");
         auto installedVoices = SpeechSynthesizer::AllVoices();
         ONECORE_TRACE("AllVoices returned " + std::to_string(installedVoices.Size()));
@@ -487,6 +479,18 @@ bool WindowsOneCoreSpeechProvider::generate(
         ONECORE_TRACE("SpeechSynthesizer constructed");
         synthesizer.Voice(*selectedVoice);
         ONECORE_TRACE("selected voice assigned to synthesizer");
+
+        // Keep WinRT voice discovery/selection separate from Media Foundation
+        // startup. Some Windows builds crash if MFStartup precedes AllVoices.
+        ONECORE_TRACE("starting Media Foundation after voice selection");
+        MediaFoundationSession mediaFoundation;
+        if (FAILED(mediaFoundation.result())) {
+            error = hresultMessage(
+                "Starting Media Foundation for Windows OneCore audio",
+                mediaFoundation.result());
+            return false;
+        }
+        ONECORE_TRACE("Media Foundation ready");
 
         if (!sink.onAudioFormat(request.outputFormat)) {
             error = "The audio pipeline rejected the requested OneCore PCM format.";
