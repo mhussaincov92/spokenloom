@@ -375,6 +375,7 @@ endif()
 add_executable(SpokenloomAccessibilityRuntimeProbe
     tests/AccessibilityRuntimeProbe.cpp
     src/app/LiveRegionAnnouncer.cpp
+    resources/Spokenloom.rc
 )
 target_include_directories(SpokenloomAccessibilityRuntimeProbe PRIVATE
     "${CMAKE_CURRENT_SOURCE_DIR}/src"

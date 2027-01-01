@@ -6,8 +6,10 @@
 
 #include <atomic>
 #include <iostream>
+#include <string>
 
 #include "app/LiveRegionAnnouncer.h"
+#include "app/resource.h"
 
 namespace {
 
@@ -42,6 +44,172 @@ bool check(bool passed, const char* message) {
     }
     std::cout << "PASS: " << message << "\n";
     return true;
+}
+
+INT_PTR CALLBACK mainDialogTemplateProcedure(
+    HWND,
+    UINT message,
+    WPARAM,
+    LPARAM) {
+    return message == WM_INITDIALOG ? TRUE : FALSE;
+}
+
+bool inspectMainDialogControl(
+    IUIAutomation* automation,
+    HWND dialog,
+    int controlId,
+    const wchar_t* expectedName,
+    LONG expectedControlType,
+    BOOL expectedKeyboardFocusable,
+    const char* description) {
+
+    HWND control = GetDlgItem(dialog, controlId);
+    if (control == nullptr) {
+        return check(false, description);
+    }
+
+    IUIAutomationElement* element = nullptr;
+    HRESULT result = automation->ElementFromHandle(control, &element);
+    BSTR name = nullptr;
+    LONG controlType = 0;
+    BOOL keyboardFocusable = FALSE;
+    if (SUCCEEDED(result) && element != nullptr) {
+        result = element->get_CurrentName(&name);
+    }
+    if (SUCCEEDED(result) && element != nullptr) {
+        result = element->get_CurrentControlType(&controlType);
+    }
+    if (SUCCEEDED(result) && element != nullptr) {
+        result = element->get_CurrentIsKeyboardFocusable(&keyboardFocusable);
+    }
+
+    const std::wstring actualName =
+        name == nullptr ? std::wstring{} :
+        std::wstring(name, SysStringLen(name));
+    const bool matches = SUCCEEDED(result) &&
+        actualName == expectedName &&
+        controlType == expectedControlType &&
+        keyboardFocusable == expectedKeyboardFocusable;
+
+    if (!matches) {
+        std::wcerr << L"  Actual UIA name: [" << actualName
+                   << L"], control type: " << controlType
+                   << L", keyboard focusable: "
+                   << (keyboardFocusable ? L"yes" : L"no")
+                   << L", HRESULT: 0x" << std::hex
+                   << static_cast<unsigned long>(result)
+                   << std::dec << L"\n";
+    }
+
+    if (name != nullptr) SysFreeString(name);
+    if (element != nullptr) element->Release();
+    return check(matches, description);
+}
+
+bool runMainDialogTemplateAccessibilityTest() {
+    HWND host = CreateWindowExW(
+        0,
+        L"STATIC",
+        L"Spokenloom main-dialog accessibility probe",
+        WS_OVERLAPPED,
+        0, 0, 560, 420,
+        nullptr,
+        nullptr,
+        GetModuleHandleW(nullptr),
+        nullptr);
+    if (host == nullptr) {
+        return check(false, "Create the host window for the real main dialog template.");
+    }
+
+    HWND dialog = CreateDialogParamW(
+        GetModuleHandleW(nullptr),
+        MAKEINTRESOURCEW(IDD_MAIN_CONTENT),
+        host,
+        mainDialogTemplateProcedure,
+        0);
+    if (dialog == nullptr) {
+        DestroyWindow(host);
+        return check(false, "Create the real Spokenloom main dialog resource.");
+    }
+
+    ShowWindow(host, SW_SHOWNOACTIVATE);
+    ShowWindow(dialog, SW_SHOW);
+    UpdateWindow(host);
+    UpdateWindow(dialog);
+
+    IUIAutomation* automation = nullptr;
+    HRESULT result = CoCreateInstance(
+        CLSID_CUIAutomation,
+        nullptr,
+        CLSCTX_INPROC_SERVER,
+        IID_PPV_ARGS(&automation));
+    if (FAILED(result) || automation == nullptr) {
+        DestroyWindow(dialog);
+        DestroyWindow(host);
+        return check(false, "Create UI Automation for the real main dialog resource.");
+    }
+
+    bool passed = true;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_SPEECH_VOICE_COMBO,
+        L"Speech voice", UIA_ComboBoxControlTypeId, TRUE,
+        "Real main dialog: Speech voice selector has its label, combo-box role and keyboard focus.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_TEXT_EDIT,
+        L"Text to read", UIA_EditControlTypeId, TRUE,
+        "Real main dialog: text editor has its label, edit role and keyboard focus.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_CREATE_MP3,
+        L"Create audio...", UIA_ButtonControlTypeId, TRUE,
+        "Real main dialog: Create audio button has its name, button role and keyboard focus.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_CANCEL_CONVERSION,
+        L"Cancel conversion", UIA_ButtonControlTypeId, TRUE,
+        "Real main dialog: Cancel conversion has its name, button role and keyboard focus.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_PROGRESS_LABEL,
+        L"Conversion progress:", UIA_TextControlTypeId, FALSE,
+        "Real main dialog: progress label is exposed as readable text.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_PROGRESS_PERCENT,
+        L"0% complete", UIA_TextControlTypeId, FALSE,
+        "Real main dialog: percentage text exposes its initial value.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_CONVERSION_PROGRESS,
+        L"Conversion progress:", UIA_ProgressBarControlTypeId, FALSE,
+        "Real main dialog: progress bar has the Conversion progress name and progress-bar role.") && passed;
+    passed = inspectMainDialogControl(
+        automation, dialog, IDC_STATUS_TEXT,
+        L"Discovering installed speech voices...", UIA_TextControlTypeId, FALSE,
+        "Real main dialog: status text is exposed to UI Automation.") && passed;
+
+    const HWND voice = GetDlgItem(dialog, IDC_SPEECH_VOICE_COMBO);
+    const HWND editor = GetDlgItem(dialog, IDC_TEXT_EDIT);
+    const HWND create = GetDlgItem(dialog, IDC_CREATE_MP3);
+    const HWND cancel = GetDlgItem(dialog, IDC_CANCEL_CONVERSION);
+    const bool visibleEditorTabOrder =
+        GetNextDlgTabItem(dialog, voice, FALSE) == editor &&
+        GetNextDlgTabItem(dialog, editor, FALSE) == create &&
+        GetNextDlgTabItem(dialog, create, FALSE) == cancel &&
+        GetNextDlgTabItem(dialog, cancel, FALSE) == voice;
+    passed = check(
+        visibleEditorTabOrder,
+        "Real main dialog: Tab order is voice, text editor, Create audio, Cancel, then voice.") && passed;
+
+    ShowWindow(editor, SW_HIDE);
+    const HWND nextAfterVoiceWhenEditorHidden =
+        GetNextDlgTabItem(dialog, voice, FALSE);
+    ShowWindow(editor, SW_SHOW);
+    const bool hiddenEditorSkipped =
+        nextAfterVoiceWhenEditorHidden == create;
+    passed = check(
+        hiddenEditorSkipped,
+        "Real main dialog: a hidden text editor is skipped by keyboard Tab navigation.") && passed;
+
+    automation->Release();
+    DestroyWindow(dialog);
+    DestroyWindow(host);
+    return passed;
 }
 
 HRESULT rejectPropertyServices(
@@ -262,6 +430,7 @@ int main() {
     UpdateWindow(cancel);
 
     bool passed = true;
+    passed = runMainDialogTemplateAccessibilityTest() && passed;
     spokenloom::app::LiveRegionAnnouncer announcer;
     passed = check(
         announcer.attach(status) && announcer.enabled(),
