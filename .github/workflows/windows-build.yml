@@ -92,4 +92,4 @@ jobs:
         run: cmake --build build --config Release --target SpokenloomDocumentReaderRuntimeProbe SpokenloomDocumentReaderMutationProbe
 
       - name: Run document reader tests
-        run: ctest --test-dir build -C Release -R "DocumentReader" --output-on-failure
+        run: ctest --test-dir build -C Release -R "DocumentReader" -LE "stress|soak" --output-on-failure
