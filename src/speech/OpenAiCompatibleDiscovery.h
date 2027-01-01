@@ -19,6 +19,7 @@ namespace spokenloom::speech {
 struct LocalOllamaService {
     std::wstring baseUrl;
     std::vector<std::wstring> installedModels;
+    bool isThisComputer{false};
 };
 
 struct OllamaSpeechCapabilities {

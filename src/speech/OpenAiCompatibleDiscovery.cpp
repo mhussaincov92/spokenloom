@@ -14,7 +14,9 @@
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <mutex>
+#include <utility>
 #include <string>
 #include <thread>
 #include <cwctype>
@@ -553,7 +555,8 @@ std::wstring ipv4ToWideString(std::uint32_t address) {
 bool probeLocalOllamaHost(
     const std::wstring& host,
     DWORD timeoutMs,
-    LocalOllamaService& service) {
+    LocalOllamaService& service,
+    bool isThisComputer = false) {
 
     service = {};
     ServiceDiscoveryEndpoint endpoint;
@@ -575,6 +578,7 @@ bool probeLocalOllamaHost(
 
     service.baseUrl = L"http://" + host + L":11434/v1";
     service.installedModels = std::move(models);
+    service.isThisComputer = isThisComputer;
     return true;
 }
 
@@ -588,7 +592,7 @@ bool detectLocalOllama(
     service = {};
     found = false;
     error.clear();
-    found = probeLocalOllamaHost(L"127.0.0.1", 650, service);
+    found = probeLocalOllamaHost(L"127.0.0.1", 650, service, true);
     return true;
 }
 
@@ -626,10 +630,10 @@ bool scanLocalNetworkForOllama(
         return false;
     }
 
-    std::vector<std::wstring> candidates;
+    std::map<std::wstring, bool> candidateHosts;
     for (const auto* adapter =
              reinterpret_cast<const IP_ADAPTER_ADDRESSES*>(adapterBuffer.data());
-         adapter != nullptr && candidates.size() < 512U;
+         adapter != nullptr && candidateHosts.size() < 512U;
          adapter = adapter->Next) {
 
         if (stopToken.stop_requested()) {
@@ -643,7 +647,7 @@ bool scanLocalNetworkForOllama(
         }
 
         for (const auto* unicast = adapter->FirstUnicastAddress;
-             unicast != nullptr && candidates.size() < 512U;
+             unicast != nullptr && candidateHosts.size() < 512U;
              unicast = unicast->Next) {
 
             if (unicast->Address.lpSockaddr == nullptr ||
@@ -666,17 +670,21 @@ bool scanLocalNetworkForOllama(
             const std::uint32_t network = address & mask;
             const std::uint32_t broadcast = network | ~mask;
             for (std::uint32_t candidate = network + 1U;
-                 candidate < broadcast && candidates.size() < 512U;
+                 candidate < broadcast && candidateHosts.size() < 512U;
                  ++candidate) {
-                candidates.push_back(ipv4ToWideString(candidate));
+                const std::wstring host = ipv4ToWideString(candidate);
+                auto [entry, inserted] = candidateHosts.try_emplace(host, false);
+                (void)inserted;
+                if (candidate == address) entry->second = true;
             }
         }
     }
 
-    std::sort(candidates.begin(), candidates.end());
-    candidates.erase(
-        std::unique(candidates.begin(), candidates.end()),
-        candidates.end());
+    std::vector<std::pair<std::wstring, bool>> candidates;
+    candidates.reserve(candidateHosts.size());
+    for (const auto& [host, isThisComputer] : candidateHosts) {
+        candidates.emplace_back(host, isThisComputer);
+    }
     if (candidates.empty()) {
         error = L"No active Wi-Fi or Ethernet IPv4 subnet was available to scan.";
         return false;
@@ -699,7 +707,8 @@ bool scanLocalNetworkForOllama(
                 if (index >= candidates.size()) break;
 
                 LocalOllamaService service;
-                if (probeLocalOllamaHost(candidates[index], 650, service)) {
+                if (probeLocalOllamaHost(
+                        candidates[index].first, 650, service, candidates[index].second)) {
                     std::lock_guard<std::mutex> lock(resultsMutex);
                     found.push_back(std::move(service));
                 }

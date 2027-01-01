@@ -109,6 +109,20 @@ void updateEndpointScopeStatus(HWND dialog, const std::wstring& baseUrl) {
     SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_SCOPE_STATUS, status.c_str());
 }
 
+void updateDiscoveredOllamaScopeStatus(
+    HWND dialog,
+    const speech::LocalOllamaService& service) {
+
+    if (service.isThisComputer) {
+        SetDlgItemTextW(
+            dialog,
+            IDC_SPEECH_SERVICE_SCOPE_STATUS,
+            L"Location: This PC. Ollama is listening on this computer's private network interface; book text stays on this computer.");
+        return;
+    }
+    updateEndpointScopeStatus(dialog, service.baseUrl);
+}
+
 void populateLocalOllamaServers(
     HWND dialog,
     SpeechServiceDialogContext& context) {
@@ -119,11 +133,11 @@ void populateLocalOllamaServers(
 
     for (std::size_t index = 0; index < context.localOllamaServers.size(); ++index) {
         const auto& service = context.localOllamaServers[index];
-        const bool loopback =
+        const bool thisComputer = service.isThisComputer ||
             speech::classifyOpenAiCompatibleBaseUrl(service.baseUrl) ==
-            speech::OpenAiCompatibleNetworkScope::Loopback;
+                speech::OpenAiCompatibleNetworkScope::Loopback;
         const std::wstring label =
-            (loopback ? L"Ollama on this PC — " : L"Ollama on private network — ") +
+            (thisComputer ? L"Ollama on this PC — " : L"Ollama on private network — ") +
             service.baseUrl + L" (" +
             std::to_wstring(service.installedModels.size()) + L" installed models)";
         const LRESULT item = SendMessageW(
@@ -433,7 +447,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     dialog, IDC_SPEECH_SERVICE_BASE_URL, first.baseUrl.c_str());
                 SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_MODEL, L"");
                 SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_VOICE, L"default");
-                updateEndpointScopeStatus(dialog, first.baseUrl);
+                updateDiscoveredOllamaScopeStatus(dialog, first);
                 updateCredentialStatus(dialog, first.baseUrl);
                 setDiscoveryStatus(
                     dialog, *context,
@@ -521,7 +535,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                             dialog, IDC_SPEECH_SERVICE_BASE_URL, service.baseUrl.c_str());
                         SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_MODEL, L"");
                         SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_VOICE, L"default");
-                        updateEndpointScopeStatus(dialog, service.baseUrl);
+                        updateDiscoveredOllamaScopeStatus(dialog, service);
                         updateCredentialStatus(dialog, service.baseUrl);
                         context->metadataChecked = false;
                         context->speechSupportKnown = false;
@@ -804,10 +818,17 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 }
             }
 
+            const bool endpointIsThisComputer = std::any_of(
+                context->localOllamaServers.begin(),
+                context->localOllamaServers.end(),
+                [&proposed](const speech::LocalOllamaService& service) {
+                    return service.isThisComputer && service.baseUrl == proposed.baseUrl;
+                });
             const auto endpointScope = proposed.enabled
                 ? speech::classifyOpenAiCompatibleBaseUrl(proposed.baseUrl)
                 : speech::OpenAiCompatibleNetworkScope::UnclassifiedHost;
             if (proposed.enabled &&
+                !endpointIsThisComputer &&
                 endpointScope == speech::OpenAiCompatibleNetworkScope::PrivateNetwork) {
                 const int confirm = MessageBoxW(
                     dialog,
