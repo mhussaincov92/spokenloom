@@ -233,6 +233,7 @@ add_executable(Spokenloom WIN32
     src/speech/OpenAiCompatibleSpeechProvider.cpp
     src/speech/VoiceCatalog.cpp
     src/speech/Sapi5SpeechProvider.cpp
+    src/speech/WindowsOneCoreSpeechProvider.cpp
     src/audio/Mp3Encoder.cpp
     src/audio/OggOpusEncoder.cpp
     src/audio/Sapi5ToMp3.cpp
@@ -313,6 +314,38 @@ target_compile_definitions(SpokenloomOpusRuntimeProbe PRIVATE
 target_link_libraries(SpokenloomOpusRuntimeProbe PRIVATE opus opusfile)
 if(MSVC)
     target_compile_options(SpokenloomOpusRuntimeProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
+# Verify that Windows OneCore voices can synthesize real local audio.
+# The probe skips only when the runner has no installed OneCore voices.
+add_executable(SpokenloomOneCoreRuntimeProbe
+    tests/OneCoreRuntimeProbe.cpp
+    src/speech/VoiceCatalog.cpp
+    src/speech/WindowsOneCoreSpeechProvider.cpp
+)
+target_include_directories(SpokenloomOneCoreRuntimeProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomOneCoreRuntimeProbe PRIVATE cxx_std_20)
+target_compile_definitions(SpokenloomOneCoreRuntimeProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+target_link_libraries(SpokenloomOneCoreRuntimeProbe PRIVATE
+    sapi
+    ole32
+    windowsapp
+    mf
+    mfplat
+    mfreadwrite
+    mfuuid
+)
+if(MSVC)
+    target_compile_options(SpokenloomOneCoreRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
     )
 endif()
@@ -593,6 +626,8 @@ if(BUILD_TESTING)
         COMMAND $<TARGET_FILE:SpokenloomMp3RuntimeProbe>)
     add_test(NAME OpusRuntime
         COMMAND $<TARGET_FILE:SpokenloomOpusRuntimeProbe>)
+    add_test(NAME OneCoreRuntime
+        COMMAND $<TARGET_FILE:SpokenloomOneCoreRuntimeProbe>)
     add_test(NAME DocumentReaderRuntime
         COMMAND $<TARGET_FILE:SpokenloomDocumentReaderRuntimeProbe>)
     add_test(NAME PreferencesRuntime
@@ -609,6 +644,7 @@ if(BUILD_TESTING)
     set_tests_properties(
         Mp3Runtime
         OpusRuntime
+        OneCoreRuntime
         DocumentReaderRuntime
         PreferencesRuntime
         SapiRateRuntime
