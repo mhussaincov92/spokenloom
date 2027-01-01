@@ -28,6 +28,7 @@ The independent Opus file-reader dependency (`libogg` plus `libopusfile`) is pin
 | `DocumentReaderMutation` | Verifies each unmodified DOCX/EPUB seed first, then runs reproducible byte mutations, random malformed inputs, deep XML nesting, and encoded EPUB path-traversal rejection. |
 | `PreferencesRuntime` | Persistent settings survive a registry round-trip. |
 | `SapiRateRuntime` | Supported SAPI rate values are applied, read back, and used to generate in-memory audio where a voice is installed. |
+| `OneCoreRuntime` | Uses an installed Windows OneCore voice to synthesize a short sample, converts the bounded in-memory speech stream to 24 kHz mono PCM, and verifies non-silent audio. Skips only when no OneCore voice is installed on that runner. |
 | `AccessibilityRuntime` | UI Automation exposes the polite live region and progress/status properties; if live-region registration is unavailable, the MSAA name-change fallback still raises a status event. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
 | `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against a local fake server, without depending on a live speech service. |
@@ -77,7 +78,8 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - Exercise multi-hour-equivalent streams and 64-bit byte accounting beyond 4 GiB using sparse or simulated sinks where possible, not large files that consume a developer's disk.
 - Inject write failures, disk-full conditions, access-denied paths, cancellation during each pipeline stage, and finalisation errors.
 - [x] Independently decode the three generated MP3 variants (48 kHz mono, 44.1 kHz stereo, 32 kHz mono) through the Windows Media Foundation Source Reader. Validate 16-bit PCM subtype/bit depth, sample rate, channel count, plausible duration, end-of-stream and non-silent content (run #155 on both Windows runners).
-- [ ] Validate the new complete-file `libopusfile` reader path on both Windows runners, including mono/stereo formats, input-rate metadata, exact 48 kHz decoded duration, EOF and non-silent content. This dependency is test-only and is not linked into Spokenloom.exe.
+- [ ] Validate the complete-file `libopusfile` reader path on both Windows runners, including mono/stereo formats, input-rate metadata, exact 48 kHz decoded duration, EOF and non-silent content. This dependency is test-only and is not linked into Spokenloom.exe.
+- [ ] Confirm the first Ogg Opus audio page starts at the decoded packet duration, while the EOS granule alone includes the pre-skip offset and trims the padded final packet.
 - [ ] Confirm generated files in common Windows players and confirm failed or cancelled outputs are removed or clearly marked incomplete.
 - [x] Validate the real-main-dialog accessibility probe on both Windows runners: UIA names/roles/focusability, visible Tab order, hidden-editor Tab skipping, and progress-bar name stability when percentage changes (run #161). The test instantiates the production dialog resource without launching the full app.
 - [x] Validate the production Options and Speech Service dialog UIA names/roles and Tab sequences on both Windows runners. The API-key editor is identified as a password by both UIA `IsPassword` and native `ES_PASSWORD` style (run #163).
@@ -105,7 +107,9 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ## Current validation status
 
-**Pending validation batch (2027-01-01):** The Opus runtime probe now also opens and decodes each complete generated file through test-only `libopusfile`. This new path has not yet been run on Windows CI; the last confirmed run below predates it.
+**Pending validation batch (2027-01-01):** The Opus encoder now keeps pre-skip out of intermediate page granule positions and applies it only to the final EOS position; the runtime probe checks the first audio-page granule and decodes complete files through test-only `libopusfile`. Windows CI is still required for that correction. A local OneCore provider and real-synthesis runtime probe have also been added; they await Windows CI and hands-on NVDA/playback acceptance.
+
+The OneCore probe skips only when the runner exposes no installed OneCore voices. When a voice is present, synthesis failures or invalid/ silent PCM output fail the test.
 
 **Latest previously validated Windows battery — passed (2027-01-01, run [53148643069](https://github.com/mhussaincov92/spokenloom/actions/runs/53148643069)):**
 
