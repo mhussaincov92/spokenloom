@@ -23,12 +23,17 @@ bool LiveRegionAnnouncer::attach(HWND statusControl) noexcept {
     statusControl_ = statusControl;
 
     IAccPropServices* properties = nullptr;
-    const HRESULT createResult = CoCreateInstance(
-        CLSID_AccPropServices,
-        nullptr,
-        CLSCTX_INPROC_SERVER,
-        IID_PPV_ARGS(&properties));
+    const HRESULT createResult = propertyServicesFactory_ != nullptr
+        ? propertyServicesFactory_(&properties)
+        : CoCreateInstance(
+              CLSID_AccPropServices,
+              nullptr,
+              CLSCTX_INPROC_SERVER,
+              IID_PPV_ARGS(&properties));
     if (FAILED(createResult) || properties == nullptr) {
+        if (properties != nullptr) {
+            properties->Release();
+        }
         return false;
     }
 
