@@ -252,6 +252,53 @@ bool parseOllamaSpeechCapabilities(
 }
 
 
+bool parseLlamaCppSpeechCapabilities(
+    std::string_view utf8Json,
+    LlamaCppSpeechCapabilities& capabilities,
+    std::wstring& error) {
+
+    capabilities = LlamaCppSpeechCapabilities{};
+    error.clear();
+
+    std::wstring json;
+    if (!utf8ToWide(utf8Json, json)) {
+        error = L"The llama.cpp server properties are empty, too large, or not valid UTF-8.";
+        return false;
+    }
+
+    try {
+        using namespace winrt::Windows::Data::Json;
+        const JsonObject root = JsonObject::Parse(winrt::hstring(json));
+        capabilities.metadataAvailable = true;
+
+        // Current llama.cpp server builds publish a "voices" array in /props
+        // when the loaded model exposes predefined TTS voices. Absence of this
+        // property is inconclusive: keep capability unknown rather than
+        // treating the model as chat-only or inventing a default voice.
+        if (root.HasKey(L"voices")) {
+            if (!isStringArray(
+                    root.GetNamedValue(L"voices"), capabilities.voices)) {
+                error = L"The llama.cpp server voices property must be a JSON string array.";
+                capabilities = LlamaCppSpeechCapabilities{};
+                return false;
+            }
+            if (!capabilities.voices.empty()) {
+                capabilities.speechSupportKnown = true;
+                capabilities.speechCapable = true;
+            }
+        }
+        return true;
+    } catch (const winrt::hresult_error& exception) {
+        capabilities = LlamaCppSpeechCapabilities{};
+        error = winrtError(exception);
+        return false;
+    } catch (...) {
+        capabilities = LlamaCppSpeechCapabilities{};
+        error = L"The llama.cpp server properties could not be parsed.";
+        return false;
+    }
+}
+
 
 namespace {
 
@@ -264,6 +311,7 @@ struct ServiceDiscoveryEndpoint {
     bool directConnection{false};
     std::wstring modelsPath;
     std::wstring ollamaShowPath;
+    std::wstring llamaPropsPath;
 };
 
 class UniqueInternetHandle final {
@@ -347,6 +395,7 @@ bool resolveServiceDiscoveryEndpoint(
         ollamaRoot.resize(ollamaRoot.size() - 3U);
     }
     endpoint.ollamaShowPath = ollamaRoot + L"/api/show";
+    endpoint.llamaPropsPath = ollamaRoot + L"/props";
     return true;
 }
 
@@ -529,6 +578,30 @@ bool wideToUtf8(std::wstring_view input, std::string& output) {
     return WideCharToMultiByte(
         CP_UTF8, WC_ERR_INVALID_CHARS, input.data(), length,
         output.data(), required, nullptr, nullptr) == required;
+}
+
+std::wstring encodeQueryValue(std::wstring_view value) {
+    std::string utf8;
+    if (!wideToUtf8(value, utf8)) return {};
+
+    static constexpr char hex[] = "0123456789ABCDEF";
+    std::wstring encoded;
+    encoded.reserve(utf8.size() * 3U);
+    for (const unsigned char c : utf8) {
+        const bool unreserved =
+            (c >= 'A' && c <= 'Z') ||
+            (c >= 'a' && c <= 'z') ||
+            (c >= '0' && c <= '9') ||
+            c == '-' || c == '_' || c == '.' || c == '~';
+        if (unreserved) {
+            encoded.push_back(static_cast<wchar_t>(c));
+        } else {
+            encoded.push_back(L'%');
+            encoded.push_back(static_cast<wchar_t>(hex[(c >> 4U) & 0x0FU]));
+            encoded.push_back(static_cast<wchar_t>(hex[c & 0x0FU]));
+        }
+    }
+    return encoded;
 }
 
 bool makeModelRequestJson(std::wstring_view model, std::string& body) {
@@ -795,6 +868,38 @@ bool queryOllamaSpeechCapabilities(
         return false;
     }
     return parseOllamaSpeechCapabilities(response, capabilities, error);
+}
+
+bool queryLlamaCppSpeechCapabilities(
+    const std::wstring& baseUrl,
+    std::wstring_view model,
+    std::wstring_view apiKey,
+    LlamaCppSpeechCapabilities& capabilities,
+    std::wstring& error) {
+
+    capabilities = LlamaCppSpeechCapabilities{};
+    error.clear();
+
+    ServiceDiscoveryEndpoint endpoint;
+    if (!resolveServiceDiscoveryEndpoint(baseUrl, endpoint, error)) return false;
+
+    std::wstring path = endpoint.llamaPropsPath;
+    if (!model.empty()) {
+        const std::wstring encodedModel = encodeQueryValue(model);
+        if (encodedModel.empty()) {
+            error = L"The selected model name could not be encoded safely for llama.cpp discovery.";
+            return false;
+        }
+        path += L"?model=" + encodedModel;
+    }
+
+    std::string response;
+    if (!requestJson(
+            endpoint, L"GET", path,
+            apiKey, {}, response, error, 3000, endpoint.directConnection)) {
+        return false;
+    }
+    return parseLlamaCppSpeechCapabilities(response, capabilities, error);
 }
 
 } // namespace spokenloom::speech
