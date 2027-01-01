@@ -284,9 +284,9 @@ if(MSVC)
     )
 endif()
 
+if(SPOKENLOOM_ENABLE_LONG_STRESS_TESTS)
 # Stress malformed, truncated and mutated ZIP/XML document inputs with a
-# deterministic seed. This target deliberately omits PDFium so it can run
-# independently on every Windows test runner.
+# deterministic seed. This target deliberately omits PDFium.
 add_executable(SpokenloomDocumentReaderMutationProbe
     tests/DocumentReaderMutationProbe.cpp
     src/documents/DocumentReader.cpp
@@ -310,6 +310,7 @@ if(MSVC)
     target_compile_options(SpokenloomDocumentReaderMutationProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
     )
+endif()
 endif()
 
 # Verify the OpenAI-compatible request contract without requiring a live provider.
@@ -485,6 +486,7 @@ if(MSVC)
 endif()
 
 
+if(SPOKENLOOM_ENABLE_LONG_STRESS_TESTS)
 # Exercise both production encoders with long synthetic streams, irregular
 # PCM blocks, bounded-memory checks, and abort cleanup. This target only
 # creates temporary compressed outputs; it never writes an intermediate WAV.
@@ -517,6 +519,7 @@ if(MSVC)
         /W4 /permissive- /utf-8 /EHsc
     )
 endif()
+endif()
 
 # CTest gives local runs and CI one consistent test inventory. The probes
 # create temporary inputs/outputs and remove them when they finish.
@@ -527,8 +530,6 @@ if(BUILD_TESTING)
         COMMAND $<TARGET_FILE:SpokenloomOpusRuntimeProbe>)
     add_test(NAME DocumentReaderRuntime
         COMMAND $<TARGET_FILE:SpokenloomDocumentReaderRuntimeProbe>)
-    add_test(NAME DocumentReaderMutation
-        COMMAND $<TARGET_FILE:SpokenloomDocumentReaderMutationProbe>)
     add_test(NAME PreferencesRuntime
         COMMAND $<TARGET_FILE:SpokenloomPreferencesRuntimeProbe>)
     add_test(NAME SapiRateRuntime
@@ -551,17 +552,20 @@ if(BUILD_TESTING)
         OpenAiCompatibleRuntime
         PROPERTIES TIMEOUT 120 LABELS "runtime"
     )
+endif()
+
+if(BUILD_TESTING AND SPOKENLOOM_ENABLE_LONG_STRESS_TESTS)
+    add_test(NAME DocumentReaderMutation
+        COMMAND $<TARGET_FILE:SpokenloomDocumentReaderMutationProbe>)
+    add_test(NAME AudioStreamingSoak
+        COMMAND $<TARGET_FILE:SpokenloomAudioStreamingSoakProbe>)
+
     set_tests_properties(
         DocumentReaderMutation
         PROPERTIES TIMEOUT 180 LABELS "runtime;stress;mutation"
     )
-
-    if(SPOKENLOOM_ENABLE_LONG_STRESS_TESTS)
-        add_test(NAME AudioStreamingSoak
-            COMMAND $<TARGET_FILE:SpokenloomAudioStreamingSoakProbe>)
-        set_tests_properties(
-            AudioStreamingSoak
-            PROPERTIES TIMEOUT 600 LABELS "runtime;stress;soak"
-        )
-    endif()
+    set_tests_properties(
+        AudioStreamingSoak
+        PROPERTIES TIMEOUT 600 LABELS "runtime;stress;soak"
+    )
 endif()
