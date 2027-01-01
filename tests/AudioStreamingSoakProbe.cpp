@@ -330,16 +330,16 @@ int main() {
     passed = runStreamingSoak(
         mp3SoakEncoder,
         mp3Settings,
-        root / "mp3-soak",
-        root / "mp3-soak" / "long-stream.mp3",
+        rootDirectory.path() / "mp3-soak",
+        rootDirectory.path() / "mp3-soak" / "long-stream.mp3",
         "MP3") && passed;
 
     Mp3Encoder mp3AbortEncoder;
     passed = runAbortCleanup(
         mp3AbortEncoder,
         mp3Settings,
-        root / "mp3-abort",
-        root / "mp3-abort" / "cancelled.mp3",
+        rootDirectory.path() / "mp3-abort",
+        rootDirectory.path() / "mp3-abort" / "cancelled.mp3",
         "MP3") && passed;
 
     EncoderSettings opusSettings;
@@ -352,16 +352,16 @@ int main() {
     passed = runStreamingSoak(
         opusSoakEncoder,
         opusSettings,
-        root / "opus-soak",
-        root / "opus-soak" / "long-stream.opus",
+        rootDirectory.path() / "opus-soak",
+        rootDirectory.path() / "opus-soak" / "long-stream.opus",
         "Ogg Opus") && passed;
 
     OggOpusEncoder opusAbortEncoder;
     passed = runAbortCleanup(
         opusAbortEncoder,
         opusSettings,
-        root / "opus-abort",
-        root / "opus-abort" / "cancelled.opus",
+        rootDirectory.path() / "opus-abort",
+        rootDirectory.path() / "opus-abort" / "cancelled.opus",
         "Ogg Opus") && passed;
 
     std::error_code rootCleanupError;
