@@ -116,7 +116,7 @@ MP3 is the first encoder because it is widely supported and easy for users to te
 
 ## Milestone 2 — Opus
 
-**Implementation status (2027-01-01):** The Ogg Opus streaming encoder, custom bitrate path, mono/stereo handling, and runtime probe are implemented. Run [#148](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130) passed the Spokenloom Opus runtime test and the bundled libopus decoder, encoder, padding, API, and extension tests on both Windows runners. Independent-file validation with separate Opus tools/common players, longer-output and large-file checks, failure/cancellation injection, and hands-on NVDA acceptance remain open.
+**Implementation status (2027-01-01):** The Ogg Opus streaming encoder, custom bitrate path, mono/stereo handling, and runtime probe are implemented. Run [#148](https://github.com/mhussaincov92/spokenloom/actions/runs/53128467130) passed the existing Opus runtime test and bundled libopus tests on both Windows runners. A new test-only `libopusfile` path has been added to open and decode complete generated Ogg Opus files; it awaits fresh Windows CI validation. Common-player acceptance, longer-output and large-file checks, failure/cancellation injection, and hands-on NVDA acceptance remain open.
 
 Ogg Opus is the second encoder, using an Ogg container (commonly with the `.opus` extension).
 
