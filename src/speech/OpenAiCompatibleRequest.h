@@ -26,9 +26,10 @@ struct OpenAiCompatibleEndpoint {
     std::wstring path;
     unsigned short port{0};
     unsigned long requestFlags{0};
+    bool directConnection{false};
 };
 
-// Accept HTTPS endpoints, or plain HTTP only for loopback hosts.
+// Accept HTTPS endpoints, or plain HTTP for loopback/private-network hosts.
 // A base URL such as https://api.openai.com/v1 becomes /v1/audio/speech.
 [[nodiscard]] bool resolveOpenAiCompatibleEndpoint(
     const std::wstring& baseUrl,

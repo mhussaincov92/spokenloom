@@ -327,6 +327,7 @@ bool resolveOpenAiCompatibleEndpoint(
     endpoint.path = std::move(path);
     endpoint.port = components.nPort;
     endpoint.requestFlags = secure ? WINHTTP_FLAG_SECURE : 0UL;
+    endpoint.directConnection = isLocalOpenAiCompatibleScope(scope);
     return true;
 }
 

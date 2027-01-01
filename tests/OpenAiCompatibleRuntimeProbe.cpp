@@ -843,8 +843,9 @@ int main() {
         resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
             endpoint.host == L"api.openai.com" &&
             endpoint.path == L"/v1/audio/speech" &&
-            endpoint.requestFlags != 0,
-        "HTTPS base URLs resolve to the standard /audio/speech route.") && passed;
+            endpoint.requestFlags != 0 &&
+            !endpoint.directConnection,
+        "HTTPS public endpoints retain normal proxy routing.") && passed;
 
     std::string body;
     const std::wstring input =
@@ -871,15 +872,17 @@ Café.)input";
         resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
             endpoint.host == L"127.0.0.1" &&
             endpoint.path == L"/v1/audio/speech" &&
-            endpoint.requestFlags == 0,
-        "Plain HTTP is accepted for a loopback-only local service.") && passed;
+            endpoint.requestFlags == 0 &&
+            endpoint.directConnection,
+        "Plain HTTP is accepted and connected directly for a loopback local service.") && passed;
 
     settings.baseUrl = L"http://192.168.1.42:11434/v1";
     passed = check(
         resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
             endpoint.host == L"192.168.1.42" &&
-            endpoint.requestFlags == 0,
-        "Plain HTTP is accepted for an explicitly private LAN address.") && passed;
+            endpoint.requestFlags == 0 &&
+            endpoint.directConnection,
+        "Plain HTTP is accepted and connected directly for a private LAN address.") && passed;
 
     settings.baseUrl = L"http://10.0.0.8:11434/v1";
     passed = check(

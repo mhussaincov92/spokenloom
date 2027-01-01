@@ -261,6 +261,7 @@ struct ServiceDiscoveryEndpoint {
     std::wstring host;
     unsigned short port{0};
     unsigned long requestFlags{0};
+    bool directConnection{false};
     std::wstring modelsPath;
     std::wstring ollamaShowPath;
 };
@@ -335,6 +336,7 @@ bool resolveServiceDiscoveryEndpoint(
     endpoint.host = host;
     endpoint.port = components.nPort;
     endpoint.requestFlags = secure ? WINHTTP_FLAG_SECURE : 0UL;
+    endpoint.directConnection = isLocalOpenAiCompatibleScope(networkScope);
     endpoint.modelsPath = (basePath.empty() ? L"" : basePath) + L"/models";
 
     // The configured URL is the OpenAI-compatible base, commonly ending in
@@ -746,7 +748,7 @@ bool discoverOpenAiCompatibleModels(
     std::string response;
     if (!requestJson(
             endpoint, L"GET", endpoint.modelsPath,
-            apiKey, {}, response, error)) {
+            apiKey, {}, response, error, 3000, endpoint.directConnection)) {
         return false;
     }
     return parseOpenAiCompatibleModelList(response, modelIds, error);
@@ -778,7 +780,7 @@ bool queryOllamaSpeechCapabilities(
     std::string response;
     if (!requestJson(
             endpoint, L"POST", endpoint.ollamaShowPath,
-            apiKey, requestBody, response, error)) {
+            apiKey, requestBody, response, error, 3000, endpoint.directConnection)) {
         return false;
     }
     return parseOllamaSpeechCapabilities(response, capabilities, error);
