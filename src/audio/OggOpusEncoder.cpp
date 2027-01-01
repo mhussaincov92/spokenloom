@@ -302,13 +302,16 @@ bool OggOpusEncoder::encodeFrame(
     packet.resize(static_cast<std::size_t>(packetBytes));
 
     encodedInputFrames_ += frameSamplesPerChannel_;
+    // Intermediate pages count decoded PCM samples from time zero.
+    // The OpusHead pre-skip is applied to playback, not added to every page.
+    // The EOS granule alone includes the pre-skip offset and trims the final
+    // padded packet back to the exact number of source samples.
     const std::uint64_t granulePosition = endOfStream
         ? static_cast<std::uint64_t>(preSkipSamples48k_) +
             (totalInputFrames_ * kOpusSampleRate) /
                 settings_.outputSampleRateHz
-        : static_cast<std::uint64_t>(preSkipSamples48k_) +
-            (encodedInputFrames_ * kOpusSampleRate) /
-                settings_.outputSampleRateHz;
+        : (encodedInputFrames_ * kOpusSampleRate) /
+            settings_.outputSampleRateHz;
 
     return writeOggPage(packet, false, endOfStream, granulePosition, error);
 }
