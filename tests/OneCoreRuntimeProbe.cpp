@@ -17,6 +17,13 @@
 
 namespace {
 
+class ApartmentCleanup final {
+public:
+    ~ApartmentCleanup() {
+        winrt::uninit_apartment();
+    }
+};
+
 class CaptureSink final : public spokenloom::speech::IAudioStreamSink {
 public:
     bool onAudioFormat(const spokenloom::audio::AudioFormat& format) override {
@@ -73,12 +80,12 @@ int main() {
         return 1;
     }
 
+    ApartmentCleanup apartmentCleanup;
     std::wstring discoveryError;
     std::cerr << "[OneCoreProbe] enumerating voices\n";
     auto voices = spokenloom::speech::enumerateOneCoreVoices(discoveryError);
     std::cerr << "[OneCoreProbe] enumeration returned " << voices.size() << " voices\n";
-    winrt::uninit_apartment();
-    std::cerr << "[OneCoreProbe] discovery apartment released\n";
+    std::cerr << "[OneCoreProbe] discovery apartment remains active for voice handoff\n";
 
     if (voices.empty()) {
         if (!discoveryError.empty()) {
