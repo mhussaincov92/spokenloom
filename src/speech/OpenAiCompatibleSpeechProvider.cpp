@@ -162,6 +162,11 @@ bool streamWavAsPcm16(
         error = "The speech service returned an empty, oversized, or unsupported WAV response.";
         return false;
     }
+    if (std::memcmp(wavBytes.data(), "RIFF", 4U) != 0 ||
+        std::memcmp(wavBytes.data() + 8U, "WAVE", 4U) != 0) {
+        error = "The speech service response is not a valid RIFF/WAVE audio file.";
+        return false;
+    }
 
     ComApartmentSession com;
     if (FAILED(com.result) && com.result != RPC_E_CHANGED_MODE) {
@@ -261,6 +266,7 @@ bool streamWavAsPcm16(
         return false;
     }
 
+    bool deliveredAudioSamples = false;
     for (;;) {
         if (stopToken.stop_requested()) {
             error = "Conversion cancelled.";
@@ -311,6 +317,7 @@ bool streamWavAsPcm16(
                 currentLength / sizeof(std::int16_t));
             std::memcpy(samples.data(), data, currentLength);
             delivered = sink.onPcm16(samples);
+            if (delivered) deliveredAudioSamples = true;
         }
 
         const HRESULT unlockResult = buffer->Unlock();
@@ -324,7 +331,15 @@ bool streamWavAsPcm16(
         }
     }
 
-    return !stopToken.stop_requested();
+    if (stopToken.stop_requested()) {
+        error = "Conversion cancelled.";
+        return false;
+    }
+    if (!deliveredAudioSamples) {
+        error = "The speech service returned a WAV file with no decoded audio samples.";
+        return false;
+    }
+    return true;
 }
 
 bool readHttpAudio(
