@@ -425,20 +425,30 @@ bool WindowsOneCoreSpeechProvider::generate(
     std::stop_token stopToken,
     std::string& error) {
 
+    ONECORE_TRACE("generate entered before validation");
     error.clear();
+    ONECORE_TRACE("error string cleared");
+    ONECORE_TRACE("voice engine value " + std::to_string(static_cast<int>(voice_.engine)));
+    ONECORE_TRACE("voice identifier length " + std::to_string(voice_.id.size()));
     if (voice_.engine != SpeechEngineKind::WindowsOneCore || voice_.id.empty()) {
         error = "The selected voice is not a Windows OneCore voice.";
         return false;
     }
+    ONECORE_TRACE("voice selection validation passed");
+    ONECORE_TRACE("input text length " + std::to_string(text.size()));
     if (text.empty()) {
         error = "There is no text to convert.";
         return false;
     }
+    ONECORE_TRACE("request sample rate " + std::to_string(request.outputFormat.sampleRateHz));
+    ONECORE_TRACE("request channel count " + std::to_string(request.outputFormat.channelCount()));
+    ONECORE_TRACE("request sample format " + std::to_string(static_cast<int>(request.outputFormat.sampleFormat)));
     if (!request.outputFormat.isValid() ||
         request.outputFormat.sampleFormat != audio::SampleFormat::Signed16BitInteger) {
         error = "Windows OneCore requires a valid signed 16-bit PCM output format.";
         return false;
     }
+    ONECORE_TRACE("PCM format validation passed");
     if (stopToken.stop_requested()) {
         error = "Conversion cancelled.";
         return false;
