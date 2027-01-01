@@ -131,6 +131,53 @@ FetchContent_Declare(
 )
 FetchContent_MakeAvailable(opus)
 
+# Build an independent Ogg Opus file reader for runtime verification only.
+# These libraries are not linked into the Spokenloom application executable.
+set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+set(INSTALL_DOCS OFF CACHE BOOL "" FORCE)
+set(INSTALL_PKG_CONFIG_MODULE OFF CACHE BOOL "" FORCE)
+set(INSTALL_CMAKE_PACKAGE_MODULE ON CACHE BOOL "" FORCE)
+
+# Keep third-party dependency tests out of Spokenloom's test inventory.
+set(SPOKENLOOM_PARENT_BUILD_TESTING "${BUILD_TESTING}")
+set(BUILD_TESTING OFF)
+
+FetchContent_Declare(
+    ogg
+    GIT_REPOSITORY https://github.com/xiph/ogg.git
+    GIT_TAG 06a5e0262cdc28aa4ae6797627a783b5010440f0
+)
+FetchContent_MakeAvailable(ogg)
+set(Ogg_DIR "${ogg_BINARY_DIR}")
+
+# Reuse the existing Opus::opus target instead of importing another copy.
+# Upstream opusfile's CMake project expects an installed package config.
+set(SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR
+    "${CMAKE_BINARY_DIR}/opusfile-test-packages")
+file(MAKE_DIRECTORY "${SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR}")
+file(WRITE "${SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR}/OpusConfig.cmake"
+    "if(NOT TARGET Opus::opus)\n"
+    "    message(FATAL_ERROR \"The existing Opus::opus build target is unavailable.\")\n"
+    "endif()\n"
+    "set(Opus_FOUND TRUE)\n"
+    "set(OPUS_FOUND 1)\n")
+set(Opus_DIR "${SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR}")
+
+# This probe reads local files only; HTTP, examples and documentation are
+# unnecessary for the test-only decoder dependency.
+set(OP_DISABLE_HTTP ON CACHE BOOL "" FORCE)
+set(OP_DISABLE_EXAMPLES ON CACHE BOOL "" FORCE)
+set(OP_DISABLE_DOCS ON CACHE BOOL "" FORCE)
+FetchContent_Declare(
+    opusfile
+    GIT_REPOSITORY https://github.com/xiph/opusfile.git
+    GIT_TAG 6dfd29e7adb87f2e193575fc3fa88cbf1a0b27df
+)
+FetchContent_MakeAvailable(opusfile)
+
+set(BUILD_TESTING "${SPOKENLOOM_PARENT_BUILD_TESTING}")
+unset(SPOKENLOOM_PARENT_BUILD_TESTING)
+
 # Small, statically linked ZIP/XML readers for DOCX and EPUB source imports.
 set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
 set(BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
@@ -231,7 +278,7 @@ set_target_properties(Spokenloom PROPERTIES
 )
 
 # Run the same OggOpusEncoder used by the application against real
-# libopus, and validate the generated Ogg pages and checksums on Windows CI.
+# libopus, validate Ogg pages, and decode complete files through libopusfile.
 add_executable(SpokenloomOpusRuntimeProbe
     tests/OpusRuntimeProbe.cpp
     src/audio/OggOpusEncoder.cpp
@@ -246,7 +293,7 @@ target_compile_definitions(SpokenloomOpusRuntimeProbe PRIVATE
     WIN32_LEAN_AND_MEAN
     NOMINMAX
 )
-target_link_libraries(SpokenloomOpusRuntimeProbe PRIVATE opus)
+target_link_libraries(SpokenloomOpusRuntimeProbe PRIVATE opus OpusFile::opusfile)
 if(MSVC)
     target_compile_options(SpokenloomOpusRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
