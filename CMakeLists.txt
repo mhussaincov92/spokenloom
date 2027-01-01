@@ -183,7 +183,14 @@ FetchContent_Declare(
     GIT_REPOSITORY https://github.com/xiph/opusfile.git
     GIT_TAG 6dfd29e7adb87f2e193575fc3fa88cbf1a0b27df
 )
+
+# This is a build-only test dependency. Do not generate upstream install or
+# export rules that would try to package its existing Opus dependency.
+set(SPOKENLOOM_PARENT_SKIP_INSTALL_RULES "${CMAKE_SKIP_INSTALL_RULES}")
+set(CMAKE_SKIP_INSTALL_RULES ON)
 FetchContent_MakeAvailable(opusfile)
+set(CMAKE_SKIP_INSTALL_RULES "${SPOKENLOOM_PARENT_SKIP_INSTALL_RULES}")
+unset(SPOKENLOOM_PARENT_SKIP_INSTALL_RULES)
 
 set(BUILD_TESTING "${SPOKENLOOM_PARENT_BUILD_TESTING}")
 unset(SPOKENLOOM_PARENT_BUILD_TESTING)
