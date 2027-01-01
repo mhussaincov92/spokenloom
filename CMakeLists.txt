@@ -293,7 +293,7 @@ target_compile_definitions(SpokenloomOpusRuntimeProbe PRIVATE
     WIN32_LEAN_AND_MEAN
     NOMINMAX
 )
-target_link_libraries(SpokenloomOpusRuntimeProbe PRIVATE opus OpusFile::opusfile)
+target_link_libraries(SpokenloomOpusRuntimeProbe PRIVATE opus opusfile)
 if(MSVC)
     target_compile_options(SpokenloomOpusRuntimeProbe PRIVATE
         /W4 /permissive- /utf-8 /EHsc
