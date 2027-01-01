@@ -152,11 +152,11 @@ bool runMainDialogTemplateAccessibilityTest() {
     bool passed = true;
     passed = inspectMainDialogControl(
         automation, dialog, IDC_SPEECH_VOICE_COMBO,
-        L"Speech voice", UIA_ComboBoxControlTypeId, TRUE,
+        L"Speech voice:", UIA_ComboBoxControlTypeId, TRUE,
         "Real main dialog: Speech voice selector has its label, combo-box role and keyboard focus.") && passed;
     passed = inspectMainDialogControl(
         automation, dialog, IDC_TEXT_EDIT,
-        L"Text to read", UIA_EditControlTypeId, TRUE,
+        L"Text to read:", UIA_EditControlTypeId, TRUE,
         "Real main dialog: text editor has its label, edit role and keyboard focus.") && passed;
     passed = inspectMainDialogControl(
         automation, dialog, IDC_CREATE_MP3,
@@ -174,10 +174,19 @@ bool runMainDialogTemplateAccessibilityTest() {
         automation, dialog, IDC_PROGRESS_PERCENT,
         L"0% complete", UIA_TextControlTypeId, FALSE,
         "Real main dialog: percentage text exposes its initial value.") && passed;
+
+    // Changing the percentage must not replace the progress bar's own name.
+    SetWindowTextW(
+        GetDlgItem(dialog, IDC_PROGRESS_PERCENT),
+        L"75% complete");
     passed = inspectMainDialogControl(
         automation, dialog, IDC_CONVERSION_PROGRESS,
-        L"Conversion progress:", UIA_ProgressBarControlTypeId, FALSE,
-        "Real main dialog: progress bar has the Conversion progress name and progress-bar role.") && passed;
+        L"Conversion progress:", UIA_ProgressBarControlTypeId, TRUE,
+        "Real main dialog: progress bar keeps its Conversion progress name as the percentage changes.") && passed;
+    SetWindowTextW(
+        GetDlgItem(dialog, IDC_PROGRESS_PERCENT),
+        L"0% complete");
+
     passed = inspectMainDialogControl(
         automation, dialog, IDC_STATUS_TEXT,
         L"Discovering installed speech voices...", UIA_TextControlTypeId, FALSE,

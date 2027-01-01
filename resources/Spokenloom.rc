@@ -83,10 +83,10 @@ BEGIN
 
     LTEXT           "&Conversion progress:", IDC_PROGRESS_LABEL,
                     8, 302, 300, 18
-    LTEXT           "0% complete", IDC_PROGRESS_PERCENT,
-                    390, 300, 98, 22, SS_RIGHT | SS_CENTERIMAGE
     CONTROL         "", IDC_CONVERSION_PROGRESS, "msctls_progress32",
                     PBS_SMOOTH | PBS_MARQUEE | WS_CHILD | WS_VISIBLE, 8, 322, 480, 32
+    LTEXT           "0% complete", IDC_PROGRESS_PERCENT,
+                    390, 300, 98, 22, SS_RIGHT | SS_CENTERIMAGE
 
     LTEXT           "Discovering installed speech voices...",
                     IDC_STATUS_TEXT, 8, 356, 480, 30

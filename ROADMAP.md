@@ -329,3 +329,5 @@ These are references for investigation, not dependencies and not code to copy:
 
 
 **Main-dialog accessibility probe (2027-01-01):** The Windows accessibility probe now instantiates the real `IDD_MAIN_CONTENT` resource and checks UI Automation names, control roles, keyboard-focusable state, visible-editor Tab order, and that a hidden editor is skipped. This new extension is implemented on the feature branch and awaits the next deliberate Windows validation run. It still does not replace manual NVDA testing.
+
+**Progress-bar accessibility correction (2027-01-01):** The first real-dialog UIA run (#157) showed that the progress bar inherited the dynamic `0% complete` text as its accessible name because the percentage label sat between the descriptive label and bar in the dialog resource. The resource order has been changed so the descriptive “Conversion progress:” label immediately precedes the progress bar. The probe now checks that the progress bar keeps that name while the percentage changes. The corrected resource/test awaits the next Windows validation; manual NVDA acceptance remains open.

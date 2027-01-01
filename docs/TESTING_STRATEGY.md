@@ -119,3 +119,11 @@ The validation used a temporary draft PR and disposable validation branches; it 
 A test passes only when it checks the observable result, not merely that a function returned success. Encoders must produce independently inspectable audio; importers must preserve expected text and reading order; cancellation must not report success; and accessibility tests must examine actual Windows accessibility properties.
 
 A clean test run is evidence for the scenarios it executed. It does not replace hands-on playback, NVDA testing, or testing against the user's actual local speech service.
+
+
+### Main-dialog accessibility findings and follow-up
+
+- First real-resource run [#157](https://github.com/mhussaincov92/spokenloom/actions/runs/53145161046) compiled and launched the production main-dialog template on both runners. It confirmed the visible Tab order and hidden-editor skipping, and confirmed button, label, status and percentage exposure. Its initial name assertions failed because the voice/editor labels include their visible colon characters and because the progress bar was incorrectly named “0% complete”.
+- The main resource has been reordered so the descriptive “Conversion progress:” static label immediately precedes the progress bar, while the dynamic percentage is placed after the bar. The test now checks that changing the percentage to 75% does not rename the progress bar. This correction is implemented but awaits the next Windows validation.
+- The Windows UIA probe reported the progress control's `IsKeyboardFocusable` property as true on both runners, although it is not in the dialog's Tab-stop sequence; the probe checks both properties separately.
+- Manual NVDA testing remains necessary. UIA property assertions cannot confirm pronunciation, announcement timing, browse/focus mode experience, or actual speech output.

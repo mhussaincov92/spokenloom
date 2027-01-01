@@ -64,3 +64,8 @@ Manual NVDA regression steps:
 10. Confirm the status message can be reached with the screen reader's object navigation, and that no discovery action requires a mouse.
 
 A passing automated build does not replace these manual NVDA checks. The network discovery uses finite timeouts, but the current Check action runs synchronously in the dialog; assess responsiveness with both a fast local service and an unavailable endpoint.
+
+
+### Automated main-dialog UI Automation
+
+The Windows accessibility runtime test now instantiates the same `IDD_MAIN_CONTENT` dialog resource used by the application. The initial run exposed an important naming defect: the progress bar inherited the dynamic percentage label as its UIA name. The dialog resource has been reordered so “Conversion progress:” immediately precedes the progress bar; the probe checks the bar retains that name as the percentage changes. The fixed resource is awaiting repeat Windows validation. This check does not replace the manual NVDA regression checklist above.
