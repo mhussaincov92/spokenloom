@@ -59,7 +59,7 @@ bool inspectMainDialogControl(
     HWND dialog,
     int controlId,
     const wchar_t* expectedName,
-    LONG expectedControlType,
+    CONTROLTYPEID expectedControlType,
     BOOL expectedKeyboardFocusable,
     const char* description) {
 
@@ -71,7 +71,7 @@ bool inspectMainDialogControl(
     IUIAutomationElement* element = nullptr;
     HRESULT result = automation->ElementFromHandle(control, &element);
     BSTR name = nullptr;
-    LONG controlType = 0;
+    CONTROLTYPEID controlType = 0;
     BOOL keyboardFocusable = FALSE;
     if (SUCCEEDED(result) && element != nullptr) {
         result = element->get_CurrentName(&name);
