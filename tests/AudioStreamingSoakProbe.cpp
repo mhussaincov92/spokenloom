@@ -46,6 +46,11 @@ public:
     explicit TemporaryTestDirectory(const std::filesystem::path& path)
         : path_(path) {
         std::error_code error;
+        std::filesystem::remove_all(path_, error);
+        if (error) {
+            error_ = error.message();
+            return;
+        }
         std::filesystem::create_directories(path_, error);
         ready_ = !error && std::filesystem::is_directory(path_);
         if (error) {
@@ -275,7 +280,10 @@ bool runAbortCleanup(
 
     std::error_code existsError;
     const bool outputExists = std::filesystem::exists(destination, existsError);
-    if (existsError || outputExists || !std::filesystem::is_empty(outputDirectory.path())) {
+    std::error_code directoryError;
+    const bool directoryEmpty =
+        std::filesystem::is_empty(outputDirectory.path(), directoryError);
+    if (existsError || directoryError || outputExists || !directoryEmpty) {
         std::cerr << "FAIL: " << label
                   << " abort left an incomplete output file behind.\n";
         return false;
