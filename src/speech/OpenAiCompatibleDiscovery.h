@@ -31,4 +31,22 @@ struct OllamaSpeechCapabilities {
     OllamaSpeechCapabilities& capabilities,
     std::wstring& error);
 
+
+// Fetch GET /v1/models from a configured OpenAI-compatible base URL.
+// The base URL must use HTTPS, except HTTP is allowed for loopback hosts.
+[[nodiscard]] bool discoverOpenAiCompatibleModels(
+    const std::wstring& baseUrl,
+    std::wstring_view apiKey,
+    std::vector<std::wstring>& modelIds,
+    std::wstring& error);
+
+// Fetch Ollama POST /api/show metadata for one model. Non-Ollama services
+// may not expose this route; callers should preserve the capability-unknown state.
+[[nodiscard]] bool queryOllamaSpeechCapabilities(
+    const std::wstring& baseUrl,
+    std::wstring_view model,
+    std::wstring_view apiKey,
+    OllamaSpeechCapabilities& capabilities,
+    std::wstring& error);
+
 } // namespace spokenloom::speech

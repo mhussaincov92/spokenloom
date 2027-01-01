@@ -1,6 +1,7 @@
 #include "OpenAiCompatibleDiscovery.h"
 
 #include <windows.h>
+#include <winhttp.h>
 #include <winrt/Windows.Data.Json.h>
 #include <winrt/Windows.Foundation.Collections.h>
 #include <winrt/base.h>
@@ -8,6 +9,7 @@
 #include <algorithm>
 #include <limits>
 #include <string>
+#include <cwctype>
 
 namespace spokenloom::speech {
 namespace {
@@ -184,6 +186,351 @@ bool parseOllamaSpeechCapabilities(
         error = L"The Ollama model capability metadata could not be parsed.";
         return false;
     }
+}
+
+
+
+namespace {
+
+constexpr std::size_t kMaximumHttpJsonBytes = 2U * 1024U * 1024U;
+
+struct ServiceDiscoveryEndpoint {
+    std::wstring host;
+    unsigned short port{0};
+    unsigned long requestFlags{0};
+    std::wstring modelsPath;
+    std::wstring ollamaShowPath;
+};
+
+class UniqueInternetHandle final {
+public:
+    explicit UniqueInternetHandle(HINTERNET handle = nullptr) noexcept : handle_(handle) {}
+    ~UniqueInternetHandle() { reset(); }
+    UniqueInternetHandle(const UniqueInternetHandle&) = delete;
+    UniqueInternetHandle& operator=(const UniqueInternetHandle&) = delete;
+    [[nodiscard]] HINTERNET get() const noexcept { return handle_; }
+    void reset(HINTERNET handle = nullptr) noexcept {
+        if (handle_ != nullptr) WinHttpCloseHandle(handle_);
+        handle_ = handle;
+    }
+private:
+    HINTERNET handle_{nullptr};
+};
+
+bool isLoopbackDiscoveryHost(std::wstring host) {
+    std::transform(host.begin(), host.end(), host.begin(),
+        [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
+    return host == L"localhost" || host == L"127.0.0.1" || host == L"::1";
+}
+
+bool resolveServiceDiscoveryEndpoint(
+    const std::wstring& baseUrl,
+    ServiceDiscoveryEndpoint& endpoint,
+    std::wstring& error) {
+
+    endpoint = {};
+    error.clear();
+    if (baseUrl.empty() || baseUrl.size() > static_cast<std::size_t>((std::numeric_limits<DWORD>::max)())) {
+        error = L"Enter a valid speech service base URL first.";
+        return false;
+    }
+
+    URL_COMPONENTS components{};
+    components.dwStructSize = sizeof(components);
+    components.dwSchemeLength = static_cast<DWORD>(-1);
+    components.dwHostNameLength = static_cast<DWORD>(-1);
+    components.dwUserNameLength = static_cast<DWORD>(-1);
+    components.dwPasswordLength = static_cast<DWORD>(-1);
+    components.dwUrlPathLength = static_cast<DWORD>(-1);
+    components.dwExtraInfoLength = static_cast<DWORD>(-1);
+
+    if (!WinHttpCrackUrl(
+            baseUrl.c_str(),
+            static_cast<DWORD>(baseUrl.size()),
+            0,
+            &components) ||
+        components.dwHostNameLength == 0U ||
+        components.lpszHostName == nullptr ||
+        components.dwUserNameLength != 0U ||
+        components.dwPasswordLength != 0U ||
+        components.dwExtraInfoLength != 0U) {
+        error = L"The service base URL must be a valid URL without embedded credentials, query strings or fragments.";
+        return false;
+    }
+
+    const bool secure = components.nScheme == INTERNET_SCHEME_HTTPS;
+    const bool plainHttp = components.nScheme == INTERNET_SCHEME_HTTP;
+    const std::wstring host(components.lpszHostName, components.dwHostNameLength);
+    if (!secure && (!plainHttp || !isLoopbackDiscoveryHost(host))) {
+        error = L"Use HTTPS for remote services. Plain HTTP discovery is allowed only for localhost, 127.0.0.1 or ::1.";
+        return false;
+    }
+
+    std::wstring basePath;
+    if (components.dwUrlPathLength != 0U && components.lpszUrlPath != nullptr) {
+        basePath.assign(components.lpszUrlPath, components.dwUrlPathLength);
+    }
+    while (!basePath.empty() && basePath.back() == L'/') basePath.pop_back();
+
+    endpoint.host = host;
+    endpoint.port = components.nPort;
+    endpoint.requestFlags = secure ? WINHTTP_FLAG_SECURE : 0UL;
+    endpoint.modelsPath = (basePath.empty() ? L"" : basePath) + L"/models";
+
+    // The configured URL is the OpenAI-compatible base, commonly ending in
+    // /v1. Ollama's native /api/show route sits at the server root.
+    std::wstring ollamaRoot = basePath;
+    if (ollamaRoot.size() >= 3U &&
+        _wcsicmp(ollamaRoot.c_str() + ollamaRoot.size() - 3U, L"/v1") == 0) {
+        ollamaRoot.resize(ollamaRoot.size() - 3U);
+    }
+    endpoint.ollamaShowPath = ollamaRoot + L"/api/show";
+    return true;
+}
+
+bool isSafeBearerKey(std::wstring_view apiKey) {
+    return std::all_of(apiKey.begin(), apiKey.end(), [](wchar_t c) {
+        return c >= 0x21 && c <= 0x7E;
+    });
+}
+
+bool requestJson(
+    const ServiceDiscoveryEndpoint& endpoint,
+    const wchar_t* method,
+    const std::wstring& path,
+    std::wstring_view apiKey,
+    std::string_view requestBody,
+    std::string& responseBody,
+    std::wstring& error) {
+
+    responseBody.clear();
+    error.clear();
+
+    if (!apiKey.empty() && !isSafeBearerKey(apiKey)) {
+        error = L"The saved API key contains characters that cannot be used safely in an HTTP header.";
+        return false;
+    }
+    if (requestBody.size() > static_cast<std::size_t>((std::numeric_limits<DWORD>::max)())) {
+        error = L"The service discovery request is too large.";
+        return false;
+    }
+
+    UniqueInternetHandle session(WinHttpOpen(
+        L"Spokenloom/0.1",
+        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        WINHTTP_NO_PROXY_NAME,
+        WINHTTP_NO_PROXY_BYPASS,
+        0));
+    if (session.get() == nullptr) {
+        error = L"Windows could not start the HTTP session for service discovery.";
+        return false;
+    }
+    (void)WinHttpSetTimeouts(session.get(), 3000, 3000, 5000, 10000);
+
+    UniqueInternetHandle connection(WinHttpConnect(
+        session.get(), endpoint.host.c_str(), endpoint.port, 0));
+    if (connection.get() == nullptr) {
+        error = L"Spokenloom could not connect to the configured speech service.";
+        return false;
+    }
+
+    UniqueInternetHandle request(WinHttpOpenRequest(
+        connection.get(),
+        method,
+        path.c_str(),
+        nullptr,
+        WINHTTP_NO_REFERER,
+        WINHTTP_DEFAULT_ACCEPT_TYPES,
+        endpoint.requestFlags));
+    if (request.get() == nullptr) {
+        error = L"Windows could not create the service discovery request.";
+        return false;
+    }
+
+    std::wstring headers = L"Accept: application/json\r\n";
+    if (!apiKey.empty()) {
+        headers += L"Authorization: Bearer ";
+        headers.append(apiKey);
+        headers += L"\r\n";
+    }
+    if (_wcsicmp(method, L"POST") == 0) {
+        headers += L"Content-Type: application/json\r\n";
+    }
+    if (!WinHttpAddRequestHeaders(
+            request.get(),
+            headers.c_str(),
+            static_cast<DWORD>(headers.size()),
+            WINHTTP_ADDREQ_FLAG_ADD)) {
+        error = L"Windows could not prepare the service discovery headers.";
+        return false;
+    }
+
+    const DWORD bodyBytes = static_cast<DWORD>(requestBody.size());
+    void* bodyPointer = requestBody.empty()
+        ? WINHTTP_NO_REQUEST_DATA
+        : const_cast<char*>(requestBody.data());
+    if (!WinHttpSendRequest(
+            request.get(),
+            WINHTTP_NO_ADDITIONAL_HEADERS,
+            0,
+            bodyPointer,
+            bodyBytes,
+            bodyBytes,
+            0)) {
+        error = L"Windows could not send the service discovery request. Check the URL and service availability.";
+        return false;
+    }
+    if (!WinHttpReceiveResponse(request.get(), nullptr)) {
+        error = L"Windows could not receive the service discovery response.";
+        return false;
+    }
+
+    DWORD status = 0;
+    DWORD statusBytes = sizeof(status);
+    if (!WinHttpQueryHeaders(
+            request.get(),
+            WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+            WINHTTP_HEADER_NAME_BY_INDEX,
+            &status,
+            &statusBytes,
+            WINHTTP_NO_HEADER_INDEX)) {
+        error = L"Windows could not read the service discovery HTTP status.";
+        return false;
+    }
+    if (status < 200U || status >= 300U) {
+        error = L"The service discovery request returned HTTP status " +
+            std::to_wstring(status) + L".";
+        return false;
+    }
+
+    for (;;) {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request.get(), &available)) {
+            error = L"Windows could not read the service discovery response.";
+            responseBody.clear();
+            return false;
+        }
+        if (available == 0U) break;
+        if (available > kMaximumHttpJsonBytes - responseBody.size()) {
+            error = L"The service discovery response exceeds the 2 MiB safety limit.";
+            responseBody.clear();
+            return false;
+        }
+
+        const std::size_t oldSize = responseBody.size();
+        responseBody.resize(oldSize + available);
+        DWORD received = 0;
+        if (!WinHttpReadData(
+                request.get(),
+                responseBody.data() + oldSize,
+                available,
+                &received)) {
+            error = L"Windows could not finish reading the service discovery response.";
+            responseBody.clear();
+            return false;
+        }
+        responseBody.resize(oldSize + received);
+        if (received == 0U) break;
+    }
+    if (responseBody.empty()) {
+        error = L"The speech service returned an empty discovery response.";
+        return false;
+    }
+    return true;
+}
+
+bool wideToUtf8(std::wstring_view input, std::string& output) {
+    output.clear();
+    if (input.empty() ||
+        input.size() > static_cast<std::size_t>((std::numeric_limits<int>::max)())) {
+        return false;
+    }
+    const int length = static_cast<int>(input.size());
+    const int required = WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, input.data(), length,
+        nullptr, 0, nullptr, nullptr);
+    if (required <= 0) return false;
+    output.resize(static_cast<std::size_t>(required));
+    return WideCharToMultiByte(
+        CP_UTF8, WC_ERR_INVALID_CHARS, input.data(), length,
+        output.data(), required, nullptr, nullptr) == required;
+}
+
+bool makeModelRequestJson(std::wstring_view model, std::string& body) {
+    std::string utf8;
+    if (model.empty() || !wideToUtf8(model, utf8)) return false;
+    body = "{\"model\":\"";
+    for (const unsigned char c : utf8) {
+        switch (c) {
+        case '"': body += "\\\""; break;
+        case '\\': body += "\\\\"; break;
+        case '\b': body += "\\b"; break;
+        case '\f': body += "\\f"; break;
+        case '\n': body += "\\n"; break;
+        case '\r': body += "\\r"; break;
+        case '\t': body += "\\t"; break;
+        default:
+            if (c < 0x20U) return false;
+            body.push_back(static_cast<char>(c));
+            break;
+        }
+    }
+    body += "\"}";
+    return true;
+}
+
+} // namespace
+
+bool discoverOpenAiCompatibleModels(
+    const std::wstring& baseUrl,
+    std::wstring_view apiKey,
+    std::vector<std::wstring>& modelIds,
+    std::wstring& error) {
+
+    modelIds.clear();
+    error.clear();
+    ServiceDiscoveryEndpoint endpoint;
+    if (!resolveServiceDiscoveryEndpoint(baseUrl, endpoint, error)) return false;
+
+    std::string response;
+    if (!requestJson(
+            endpoint, L"GET", endpoint.modelsPath,
+            apiKey, {}, response, error)) {
+        return false;
+    }
+    return parseOpenAiCompatibleModelList(response, modelIds, error);
+}
+
+bool queryOllamaSpeechCapabilities(
+    const std::wstring& baseUrl,
+    std::wstring_view model,
+    std::wstring_view apiKey,
+    OllamaSpeechCapabilities& capabilities,
+    std::wstring& error) {
+
+    capabilities = OllamaSpeechCapabilities{};
+    error.clear();
+    if (model.empty()) {
+        error = L"Choose a model before checking its speech capabilities.";
+        return false;
+    }
+
+    ServiceDiscoveryEndpoint endpoint;
+    if (!resolveServiceDiscoveryEndpoint(baseUrl, endpoint, error)) return false;
+
+    std::string requestBody;
+    if (!makeModelRequestJson(model, requestBody)) {
+        error = L"The selected model name could not be encoded safely.";
+        return false;
+    }
+
+    std::string response;
+    if (!requestJson(
+            endpoint, L"POST", endpoint.ollamaShowPath,
+            apiKey, requestBody, response, error)) {
+        return false;
+    }
+    return parseOllamaSpeechCapabilities(response, capabilities, error);
 }
 
 } // namespace spokenloom::speech
