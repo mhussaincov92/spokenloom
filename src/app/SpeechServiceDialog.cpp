@@ -29,6 +29,8 @@ struct SpeechServiceDialogContext {
     bool metadataChecked{false};
     bool speechSupportKnown{false};
     bool speechCapable{false};
+    bool checkedOllamaModel{false};
+    bool checkedLlamaCppModel{false};
     std::wstring checkedBaseUrl;
     std::wstring checkedModel;
     std::vector<speech::LocalOllamaService> localOllamaServers;
@@ -294,6 +296,14 @@ void applyOllamaSpeechControls(HWND dialog) {
     EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_INSTRUCTIONS), FALSE);
 }
 
+void applyLlamaCppSpeechControls(HWND dialog) {
+    // llama.cpp documents the instructions field as ignored. Do not present
+    // a non-functional setting once /props has confirmed a TTS model.
+    SetDlgItemTextW(dialog, IDC_SPEECH_SERVICE_INSTRUCTIONS, L"");
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_INSTRUCTIONS_LABEL), FALSE);
+    EnableWindow(GetDlgItem(dialog, IDC_SPEECH_SERVICE_INSTRUCTIONS), FALSE);
+}
+
 void showValidationError(HWND dialog, int controlId, const std::wstring& message) {
     MessageBoxW(
         dialog,
@@ -479,6 +489,8 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 context->metadataChecked = false;
                 context->speechSupportKnown = false;
                 context->speechCapable = false;
+                context->checkedOllamaModel = false;
+                context->checkedLlamaCppModel = false;
                 context->checkedBaseUrl.clear();
                 context->checkedModel.clear();
                 enableGenericSpeechControls(dialog);
@@ -507,6 +519,8 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 context->metadataChecked = false;
                 context->speechSupportKnown = false;
                 context->speechCapable = false;
+                context->checkedOllamaModel = false;
+                context->checkedLlamaCppModel = false;
                 context->checkedModel.clear();
                 enableGenericSpeechControls(dialog);
                 SetDlgItemTextW(
@@ -592,6 +606,8 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 context->metadataChecked = false;
                 context->speechSupportKnown = false;
                 context->speechCapable = false;
+                context->checkedOllamaModel = false;
+                context->checkedLlamaCppModel = false;
                 context->checkedBaseUrl.clear();
                 context->checkedModel.clear();
                 enableGenericSpeechControls(dialog);
@@ -646,7 +662,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     if (model.empty()) model = modelIds.front();
                 } else {
                     if (model.empty() && !modelIds.empty()) model = modelIds.front();
-                    if (!model.empty()) {
+                    if (isOllamaDefaultPort && !model.empty()) {
                         metadataLoaded = speech::queryOllamaSpeechCapabilities(
                             baseUrl, model, discoveryKey, capabilities, capabilityError);
                     }
@@ -664,10 +680,61 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     return TRUE;
                 }
 
+                if (!metadataLoaded && !model.empty()) {
+                    speech::LlamaCppSpeechCapabilities llamaCapabilities;
+                    std::wstring llamaError;
+                    const bool llamaMetadataLoaded =
+                        speech::queryLlamaCppSpeechCapabilities(
+                            baseUrl, model, discoveryKey,
+                            llamaCapabilities, llamaError);
+
+                    if (llamaMetadataLoaded &&
+                        llamaCapabilities.speechSupportKnown &&
+                        llamaCapabilities.speechCapable) {
+                        context->metadataChecked = true;
+                        context->speechSupportKnown = true;
+                        context->speechCapable = true;
+                        context->checkedLlamaCppModel = true;
+                        context->checkedBaseUrl = baseUrl;
+                        context->checkedModel = model;
+
+                        const std::wstring selectedVoice =
+                            chooseDefaultVoice(llamaCapabilities.voices, currentVoice);
+                        populateEditableCombo(
+                            dialog, IDC_SPEECH_SERVICE_VOICE,
+                            llamaCapabilities.voices, selectedVoice);
+                        applyLlamaCppSpeechControls(dialog);
+
+                        setDiscoveryStatus(
+                            dialog, *context,
+                            L"llama.cpp reports that this model has text-to-speech voices. " +
+                            std::to_wstring(llamaCapabilities.voices.size()) +
+                            L" voices were loaded. WAV output is supported. Adjustable speed is model-dependent; "
+                            L"a model that does not support it may return an HTTP 400 error. "
+                            L"Custom instructions are ignored by llama.cpp and have been disabled.");
+                        return TRUE;
+                    }
+
+                    if (llamaMetadataLoaded && llamaCapabilities.metadataAvailable) {
+                        context->metadataChecked = true;
+                        context->speechSupportKnown = false;
+                        context->speechCapable = false;
+                        context->checkedBaseUrl = baseUrl;
+                        context->checkedModel = model;
+                        const std::wstring status =
+                            L"The server returned llama.cpp-style /props metadata, but it did not include an explicit TTS voice list. "
+                            L"Speech capability remains unknown. You can enter a model and voice manually. " +
+                            llamaError;
+                        setDiscoveryStatus(dialog, *context, status);
+                        return TRUE;
+                    }
+                    if (!llamaError.empty()) capabilityError = llamaError;
+                }
+
                 if (!metadataLoaded) {
                     const std::wstring status =
                         L"Model list loaded (" + std::to_wstring(modelIds.size()) +
-                        L" models). Ollama-specific speech capabilities were not available. "
+                        L" models). No explicit speech-capability metadata was found. "
                         L"Support remains unknown; you can enter a model and voice manually. " +
                         capabilityError;
                     setDiscoveryStatus(dialog, *context, status);
@@ -677,6 +744,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 context->metadataChecked = true;
                 context->speechSupportKnown = capabilities.speechSupportKnown;
                 context->speechCapable = capabilities.speechCapable;
+                context->checkedOllamaModel = true;
                 context->checkedBaseUrl = baseUrl;
                 context->checkedModel = model;
 
@@ -789,12 +857,20 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
             }
             if (proposed.enabled &&
                 sameCheckedModel &&
+                context->checkedOllamaModel &&
                 context->speechSupportKnown &&
                 context->speechCapable) {
                 // Ollama's speech endpoint currently accepts speed=1 only
                 // and does not support custom instruction text.
                 proposed.sendSpeed = false;
                 proposed.speed = 1.0;
+                proposed.instructions.clear();
+            } else if (proposed.enabled &&
+                       sameCheckedModel &&
+                       context->checkedLlamaCppModel &&
+                       context->speechSupportKnown &&
+                       context->speechCapable) {
+                // llama.cpp documents instructions as ignored.
                 proposed.instructions.clear();
             }
             if (proposed.enabled) {
