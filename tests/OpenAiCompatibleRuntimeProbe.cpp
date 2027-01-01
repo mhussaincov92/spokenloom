@@ -77,6 +77,14 @@ std::vector<unsigned char> makeTestWav() {
     return bytes;
 }
 
+std::vector<unsigned char> makeEmptyTestWav() {
+    auto bytes = makeTestWav();
+    bytes.resize(44U);
+    putLittleEndian32(bytes, 4U, 36U);
+    putLittleEndian32(bytes, 40U, 0U);
+    return bytes;
+}
+
 bool sendAll(SOCKET socket, const char* data, std::size_t size) {
     std::size_t offset = 0;
     while (offset < size) {
@@ -94,10 +102,11 @@ class FakeSpeechServer final {
 public:
     explicit FakeSpeechServer(
         unsigned int responseStatus = 200U,
-        DWORD responseDelayMs = 0U)
+        DWORD responseDelayMs = 0U,
+        std::vector<unsigned char> wav = makeTestWav())
         : responseStatus_(responseStatus),
           responseDelayMs_(responseDelayMs),
-          wav_(makeTestWav()) {
+          wav_(std::move(wav)) {
 
         listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (listener_ == INVALID_SOCKET) return;
@@ -624,6 +633,60 @@ bool runOpenAiCompatibleRuntimeTests() {
             passed = check(
                 progressCharacters.load() > 0U,
                 "Text progress is reported after a rendered segment.") && passed;
+        }
+    }
+
+    {
+        auto malformedWav = makeTestWav();
+        std::memcpy(malformedWav.data(), "JUNK", 4U);
+        FakeSpeechServer server(200U, 0U, std::move(malformedWav));
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"af_heart";
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Reject a response that is not a WAV file.",
+                request, sink, std::stop_token{}, error);
+            passed = check(
+                !generated && error.find("RIFF/WAVE") != std::string::npos,
+                "A successful HTTP response with a non-WAV body is rejected with a clear format error.") && passed;
+        }
+    }
+
+    {
+        FakeSpeechServer server(200U, 0U, makeEmptyTestWav());
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"af_heart";
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Reject an empty WAV audio stream.",
+                request, sink, std::stop_token{}, error);
+            passed = check(
+                !generated && !error.empty() && sink.samples_.empty(),
+                "A structurally valid WAV response that decodes no PCM samples cannot report success.") && passed;
         }
     }
 
