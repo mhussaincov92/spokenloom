@@ -1,0 +1,54 @@
+name: Spokenloom one-off Windows stress validation
+
+# This file is deliberately path-filtered. It runs for the one validation
+# commit that adds this file, not for ordinary source commits.
+on:
+  push:
+    branches:
+      - feature/opus-custom-bitrate-voice-provider
+    paths:
+      - .github/workflows/validate-stress-once.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spokenloom-one-off-stress-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  windows-stress:
+    name: Full test battery (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - windows-latest
+          - windows-2022
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+
+    steps:
+      - name: Check out the exact stress-test commit
+        uses: actions/checkout@v4
+
+      - name: Record Windows and toolchain versions
+        shell: pwsh
+        run: |
+          Get-ComputerInfo | Select-Object WindowsProductName, WindowsVersion, OsBuildNumber
+          cmake --version
+
+      - name: Configure application and all opt-in stress probes
+        run: cmake -S . -B build -A x64 -DSPOKENLOOM_ENABLE_LONG_STRESS_TESTS=ON
+
+      - name: Build application and every runtime/stress probe
+        run: cmake --build build --config Release --parallel 2
+
+      - name: Run complete CTest inventory once
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Repeat mutation and audio soak tests three times
+        run: ctest --test-dir build -C Release -R "DocumentReaderMutation|AudioStreamingSoak" --repeat until-fail:3 --output-on-failure
+
+      # No upload-artifact step by design. EXEs, audio and fixtures remain on
+      # the temporary GitHub-hosted runner and disappear when the job ends.
