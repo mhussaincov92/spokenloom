@@ -1,18 +1,22 @@
-name: Windows build
+name: Windows tests
 
 on:
-  push:
-    branches:
-      - main
-      - 'feature/**'
+  # Do not build on ordinary branch pushes or every commit added to a PR.
+  # A PR is checked when opened/reopened or marked ready for review.
   pull_request:
+    types: [opened, reopened, ready_for_review]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
+concurrency:
+  group: spokenloom-tests-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build x64
+    name: Build x64 and run runtime tests
     runs-on: windows-latest
 
     steps:
@@ -22,39 +26,11 @@ jobs:
       - name: Configure
         run: cmake -S . -B build -A x64
 
-      - name: Build
+      - name: Build application and test probes
         run: cmake --build build --config Release
 
-      - name: Run Media Foundation MP3 runtime probe
-        run: .\build\Release\SpokenloomMp3RuntimeProbe.exe
-
-      - name: Run Ogg Opus encoder runtime tests
-        run: .\build\Release\SpokenloomOpusRuntimeProbe.exe
-
-      - name: Run document reader runtime tests
-        run: .\build\Release\SpokenloomDocumentReaderRuntimeProbe.exe
-
-      - name: Run preferences persistence runtime tests
-        run: .\build\Release\SpokenloomPreferencesRuntimeProbe.exe
-
-      - name: Run SAPI speaking-rate tests
-        run: .\build\Release\SpokenloomSapiRateRuntimeProbe.exe
-
-      - name: Run accessibility live-region tests
-        run: .\build\Release\SpokenloomAccessibilityRuntimeProbe.exe
-
-      - name: Run Windows Credential Manager tests
-        run: .\build\Release\SpokenloomCredentialRuntimeProbe.exe
-
-      - name: Run OpenAI-compatible request tests
-        run: .\build\Release\SpokenloomOpenAiCompatibleRuntimeProbe.exe
-
-      - name: Upload executable
-        uses: actions/upload-artifact@v4
-        with:
-          name: Spokenloom-windows-x64
-          path: build/Release/Spokenloom.exe
-          if-no-files-found: error
+      - name: Run registered tests
+        run: ctest --test-dir build -C Release --output-on-failure
 
   mp3-runtime-windows-2022:
     name: MP3 runtime test (Windows Server 2022)
@@ -71,7 +47,7 @@ jobs:
         run: cmake --build build --config Release --target SpokenloomMp3RuntimeProbe
 
       - name: Run Media Foundation MP3 runtime probe
-        run: .\build\Release\SpokenloomMp3RuntimeProbe.exe
+        run: .\\build\\Release\\SpokenloomMp3RuntimeProbe.exe
 
   opus-runtime-windows-2022:
     name: Ogg Opus runtime test (Windows Server 2022)
@@ -88,7 +64,7 @@ jobs:
         run: cmake --build build --config Release --target SpokenloomOpusRuntimeProbe
 
       - name: Run Ogg Opus runtime tests
-        run: .\build\Release\SpokenloomOpusRuntimeProbe.exe
+        run: .\\build\\Release\\SpokenloomOpusRuntimeProbe.exe
 
   document-reader-windows-2022:
     name: Document reader runtime test (Windows Server 2022)
@@ -99,10 +75,10 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Configure
-        run: cmake -S . -B build -A x64
+        run: cmake -S . -B build -A x64 -DSPOKENLOOM_ENABLE_PDFIUM=OFF
 
-      - name: Build document reader runtime probe
-        run: cmake --build build --config Release --target SpokenloomDocumentReaderRuntimeProbe
+      - name: Build document reader test probes
+        run: cmake --build build --config Release --target SpokenloomDocumentReaderRuntimeProbe SpokenloomDocumentReaderMutationProbe
 
       - name: Run document reader tests
-        run: .\build\Release\SpokenloomDocumentReaderRuntimeProbe.exe
+        run: ctest --test-dir build -C Release -R "DocumentReader" --output-on-failure
