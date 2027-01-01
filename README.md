@@ -4,6 +4,10 @@
 
 Spokenloom turns text into audiobooks using local speech engines and direct audio streaming. Speech audio is passed through bounded in-memory buffers into the selected encoder. Compressed-output workflows must not create an intermediate WAV file on disk.
 
+## Testing
+
+The Windows runtime probes are registered with CTest. The test strategy, current coverage, local commands, and planned stress/failure testing are documented in [docs/TESTING_STRATEGY.md](docs/TESTING_STRATEGY.md). Routine CI runs do not upload a copy of the executable.
+
 ## Current features
 
 - Native Win32 application shell.
