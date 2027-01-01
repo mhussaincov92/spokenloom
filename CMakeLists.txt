@@ -148,13 +148,23 @@ FetchContent_Declare(
     GIT_TAG 06a5e0262cdc28aa4ae6797627a783b5010440f0
 )
 FetchContent_MakeAvailable(ogg)
-set(Ogg_DIR "${ogg_BINARY_DIR}")
 
-# Reuse the existing Opus::opus target instead of importing another copy.
-# Upstream opusfile's CMake project expects an installed package config.
+# Reuse the built Ogg and Opus targets instead of looking for installed
+# package exports. The Ogg upstream build-tree config references an export
+# file that is not produced by this FetchContent layout.
 set(SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR
     "${CMAKE_BINARY_DIR}/opusfile-test-packages")
 file(MAKE_DIRECTORY "${SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR}")
+file(WRITE "${SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR}/OggConfig.cmake"
+    "if(NOT TARGET Ogg::ogg)\n"
+    "    if(NOT TARGET ogg)\n"
+    "        message(FATAL_ERROR \"The existing ogg build target is unavailable.\")\n"
+    "    endif()\n"
+    "    add_library(Ogg::ogg ALIAS ogg)\n"
+    "endif()\n"
+    "set(Ogg_FOUND TRUE)\n"
+    "set(OGG_FOUND 1)\n")
+set(Ogg_DIR "${SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR}")
 file(WRITE "${SPOKENLOOM_OPUSFILE_TEST_PACKAGE_DIR}/OpusConfig.cmake"
     "if(NOT TARGET Opus::opus)\n"
     "    message(FATAL_ERROR \"The existing Opus::opus build target is unavailable.\")\n"
