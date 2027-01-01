@@ -87,11 +87,11 @@ The main screen has been moved into a native Win32 dialog template, rather than 
 
 ## Milestone 1 — First usable release: MP3
 
-**Implementation status (2027-01-01):** The SAPI 5 → Windows Media Foundation MP3 path and basic native GUI workflow are implemented. Windows CI builds the application and runtime probes and has passed the MP3 runtime and bounded-memory streaming tests; it no longer uploads executable artifacts. Actual output playback, long-book behaviour, and complete keyboard/NVDA operation still require hands-on acceptance on Windows. OneCore voices are discovered and listed; their synthesis provider remains a follow-up task. Narrator Natural voices may be exposed through SAPI when the relevant adapter is installed.
+**Implementation status (2027-01-01):** The SAPI 5 → Windows Media Foundation MP3 path, native GUI workflow, and Windows OneCore synthesis provider are implemented. OneCore generates audio locally in bounded in-memory segments and feeds the same MP3/Opus PCM pipeline; the SAPI speaking-rate slider remains SAPI-only. The OneCore runtime probe and recent Opus granule-timing correction await a fresh Windows validation run. Actual output playback, long-book behaviour, and complete keyboard/NVDA operation still require hands-on acceptance on Windows. Narrator Natural voices may be exposed through SAPI when the relevant adapter is installed.
 
 MP3 is the first encoder because it is widely supported and easy for users to test.
 
-- Discover and select installed SAPI 5 voices.
+- Discover and select installed SAPI 5 and Windows OneCore voices; both native providers feed the common MP3/Opus output pipeline.
 - Accept pasted text and import TXT, DOCX, and EPUB using bundled local parsers.
 - Import Word 97–2003 DOC using Windows Structured Storage and a bounded local reader for the main text story; no registered Windows Search IFilter is required.
 - PDF selectable-text extraction uses a pinned PDFium Windows x64 package. Embed its DLL and complete third-party notices in the single executable; extract the engine into a private temporary folder only while PDF import is active. Scanned/image-only PDF OCR remains future work.
