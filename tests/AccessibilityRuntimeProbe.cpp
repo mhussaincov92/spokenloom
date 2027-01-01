@@ -377,7 +377,7 @@ bool runOptionsDialogTemplateAccessibilityTest() {
         IDOK, IDCANCEL
     };
     passed = checkDialogTabOrder(
-        dialog, tabOrder, std::size(tabOrder),
+        dialog, tabOrder, (sizeof(tabOrder) / sizeof(tabOrder[0])),
         "Options dialog: Tab moves through format, channels, rate, bitrate, SAPI speed, folder, Browse, editor checkbox, OK and Cancel.") && passed;
 
     automation->Release();
@@ -482,7 +482,7 @@ bool runSpeechServiceDialogTemplateAccessibilityTest() {
         IDOK, IDCANCEL
     };
     passed = checkDialogTabOrder(
-        dialog, tabOrder, std::size(tabOrder),
+        dialog, tabOrder, (sizeof(tabOrder) / sizeof(tabOrder[0])),
         "Speech Service dialog: Tab moves through provider, URL, check, model, voice, instructions, speed, key, remove-key, Save and Cancel.") && passed;
 
     automation->Release();
