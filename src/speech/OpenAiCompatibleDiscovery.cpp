@@ -419,6 +419,14 @@ bool requestJson(
     responseBody.clear();
     error.clear();
 
+    if (requiresOpenAiCompatibleApiKey(
+            classifyOpenAiCompatibleHost(endpoint.host)) &&
+        apiKey.empty()) {
+        error =
+            L"A public or unclassified remote speech service requires an API key. "
+            L"Loopback and private LAN/VPN services may be used without one.";
+        return false;
+    }
     if (!apiKey.empty() && !isSafeBearerKey(apiKey)) {
         error = L"The saved API key contains characters that cannot be used safely in an HTTP header.";
         return false;
