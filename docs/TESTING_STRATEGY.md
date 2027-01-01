@@ -31,7 +31,7 @@ The independent Opus file-reader dependency (`libogg` plus `libopusfile`) is pin
 | `OneCoreRuntime` | Uses an installed Windows OneCore voice to synthesize a short sample, converts the bounded in-memory speech stream to 24 kHz mono PCM, and verifies non-silent audio. Skips only when no OneCore voice is installed on that runner. |
 | `AccessibilityRuntime` | UI Automation exposes the polite live region and progress/status properties; if live-region registration is unavailable, the MSAA name-change fallback still raises a status event. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
-| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against a local fake server; model and Ollama `/api/tags` metadata parsing; loopback/private/public/unclassified endpoint classification; direct-versus-proxy route selection. It does not scan a real LAN or contact a live Ollama instance. |
+| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against local fake servers; OpenAI-compatible model-list parsing; Ollama `/api/tags` and `/api/show` metadata; llama.cpp-style model-aware `/props?model=...` voice discovery; loopback/private/public/unclassified endpoint policy; API-key policy; redirect rejection; direct-versus-proxy route selection. It does not scan a real LAN or contact live Ollama/llama.cpp servers. |
 | `AudioStreamingSoak` (opt-in) | Streams 15 minutes through each production encoder using changing PCM block sizes; requires private-memory samples before startup, during streaming, and around finalisation, with a 64 MiB ceiling below either complete PCM input stream; fails rather than skipping the memory check if sampling is unavailable; checks incomplete stereo-frame rejection, final output creation, and abort cleanup. Uses temporary MP3/Ogg files and does not stage WAV. |
 
 Run the normal suite after configuring and building:
@@ -56,14 +56,15 @@ Run only the document-reader quick tests:
 ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 ```
 
-## Manual Ollama and private-network acceptance
+## Manual Ollama, llama.cpp and private-network acceptance
 
 The deterministic runtime probe does not perform a live subnet sweep. Before accepting the discovery workflow, test it on a Windows machine with a real Ollama installation and, separately, a second device on a private network.
 
 1. Start Ollama on the same PC and confirm the dialog detects `127.0.0.1:11434` without a manual URL entry. Confirm the request goes directly to loopback.
 2. Leave Model blank. Confirm the app lists installed models, inspects Ollama `/api/show` metadata, and selects a model only when the `speech` capability is explicitly reported. Confirm a non-speech model is not silently enabled.
-3. Select a discovered voice and generate a short MP3, then an Ogg Opus file. Play both outputs and check their durations and audible content.
-4. Configure Ollama on a second private-network device to listen on its LAN interface. Use **Scan local network**. Confirm the other device appears as a private-network server and is not labelled as this PC.
+3. Configure a llama.cpp server with a supported TTS model. Confirm `GET /props?model=...` returns its voice list, Spokenloom loads those exact names, and a model with no explicit voice metadata remains capability-unknown. Confirm llama.cpp's ignored instructions control is disabled and model-specific speed is explained.
+4. Select a discovered voice and generate a short MP3, then an Ogg Opus file, against both Ollama and llama.cpp. Play both outputs and check duration, speech content, sample-rate conversion, and finalisation.
+5. Configure Ollama on a second private-network device to listen on its LAN interface. Use **Scan local network**. Confirm the other device appears as a private-network server and is not labelled as this PC.
 5. Confirm selecting that server explains that book text will be sent to another device and that Save requires explicit confirmation. Check that a refused confirmation leaves the provider disabled.
 6. Confirm the scan checks only the current private Wi-Fi/Ethernet IPv4 segment, is cancellable, and does not probe a public address range. Test the maximum candidate cap on a wider subnet.
 7. Confirm local/private endpoints bypass the Windows web proxy. Confirm public IPs and unclassified hostnames reject plain HTTP, require HTTPS and an API key, and use the normal Windows proxy route for external HTTPS.
