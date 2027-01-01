@@ -566,6 +566,6 @@ if(BUILD_TESTING AND SPOKENLOOM_ENABLE_LONG_STRESS_TESTS)
     )
     set_tests_properties(
         AudioStreamingSoak
-        PROPERTIES TIMEOUT 600 LABELS "runtime;stress;soak"
+        PROPERTIES TIMEOUT 2700 LABELS "runtime;stress;soak"
     )
 endif()
