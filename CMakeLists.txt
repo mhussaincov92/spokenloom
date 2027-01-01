@@ -6,6 +6,8 @@ project(Spokenloom
     LANGUAGES C CXX
 )
 
+include(CTest)
+
 if(NOT WIN32)
     message(FATAL_ERROR "Spokenloom is currently a native Windows application.")
 endif()
@@ -277,6 +279,34 @@ if(MSVC)
     )
 endif()
 
+# Stress malformed, truncated and mutated ZIP/XML document inputs with a
+# deterministic seed. This target deliberately omits PDFium so it can run
+# independently on every Windows test runner.
+add_executable(SpokenloomDocumentReaderMutationProbe
+    tests/DocumentReaderMutationProbe.cpp
+    src/documents/DocumentReader.cpp
+)
+target_include_directories(SpokenloomDocumentReaderMutationProbe PRIVATE
+    "${CMAKE_CURRENT_SOURCE_DIR}/src"
+)
+target_compile_features(SpokenloomDocumentReaderMutationProbe PRIVATE cxx_std_20)
+target_compile_definitions(SpokenloomDocumentReaderMutationProbe PRIVATE
+    UNICODE
+    _UNICODE
+    WIN32_LEAN_AND_MEAN
+    NOMINMAX
+)
+target_link_libraries(SpokenloomDocumentReaderMutationProbe PRIVATE
+    miniz
+    pugixml::pugixml
+    ole32
+)
+if(MSVC)
+    target_compile_options(SpokenloomDocumentReaderMutationProbe PRIVATE
+        /W4 /permissive- /utf-8 /EHsc
+    )
+endif()
+
 # Verify the OpenAI-compatible request contract without requiring a live provider.
 add_executable(SpokenloomOpenAiCompatibleRuntimeProbe
     tests/OpenAiCompatibleRuntimeProbe.cpp
@@ -446,5 +476,45 @@ if(MSVC)
         /permissive-
         /utf-8
         /EHsc
+    )
+endif()
+
+
+# CTest gives local runs and CI one consistent test inventory. The probes
+# create temporary inputs/outputs and remove them when they finish.
+if(BUILD_TESTING)
+    add_test(NAME Mp3Runtime
+        COMMAND $<TARGET_FILE:SpokenloomMp3RuntimeProbe>)
+    add_test(NAME OpusRuntime
+        COMMAND $<TARGET_FILE:SpokenloomOpusRuntimeProbe>)
+    add_test(NAME DocumentReaderRuntime
+        COMMAND $<TARGET_FILE:SpokenloomDocumentReaderRuntimeProbe>)
+    add_test(NAME DocumentReaderMutation
+        COMMAND $<TARGET_FILE:SpokenloomDocumentReaderMutationProbe>)
+    add_test(NAME PreferencesRuntime
+        COMMAND $<TARGET_FILE:SpokenloomPreferencesRuntimeProbe>)
+    add_test(NAME SapiRateRuntime
+        COMMAND $<TARGET_FILE:SpokenloomSapiRateRuntimeProbe>)
+    add_test(NAME AccessibilityRuntime
+        COMMAND $<TARGET_FILE:SpokenloomAccessibilityRuntimeProbe>)
+    add_test(NAME CredentialRuntime
+        COMMAND $<TARGET_FILE:SpokenloomCredentialRuntimeProbe>)
+    add_test(NAME OpenAiCompatibleRuntime
+        COMMAND $<TARGET_FILE:SpokenloomOpenAiCompatibleRuntimeProbe>)
+
+    set_tests_properties(
+        Mp3Runtime
+        OpusRuntime
+        DocumentReaderRuntime
+        PreferencesRuntime
+        SapiRateRuntime
+        AccessibilityRuntime
+        CredentialRuntime
+        OpenAiCompatibleRuntime
+        PROPERTIES TIMEOUT 120 LABELS "runtime"
+    )
+    set_tests_properties(
+        DocumentReaderMutation
+        PROPERTIES TIMEOUT 180 LABELS "runtime;stress;mutation"
     )
 endif()
