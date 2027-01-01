@@ -104,7 +104,7 @@ Record the Windows build, server binding, host scope, selected model/voice, outp
 ### 3. Speech-provider failure tests
 
 - Extend the local fake HTTP server with delayed headers, slow body delivery, disconnects, invalid JSON, truncated PCM, oversized responses, and representative HTTP error statuses.
-- [x] Reject non-RIFF/WAVE responses before passing them to Media Foundation, and reject valid WAV containers that decode to no PCM samples.
+- [ ] Validate rejection of non-RIFF/WAVE responses before Media Foundation and valid WAV containers that decode to no PCM samples.
 - Test cancellation before connection, while waiting for headers, during body streaming, and during encoder writes.
 - Verify API keys never appear in status text, console output, error messages, or ordinary preferences.
 - Keep all provider tests deterministic and offline; live Ollama or cloud credentials must never be required by CI.
