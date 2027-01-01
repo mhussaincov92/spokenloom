@@ -104,7 +104,11 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - `DocumentReaderMutation` and `AudioStreamingSoak`: three additional consecutive passes each on both runners.
 - No artifacts were uploaded.
 
-That successful run tested feature commit `3b82e2746397c4808d9b5dc1436bc64602137f15`. A follow-up run, [53073872639](https://github.com/mhussaincov92/spokenloom/actions/runs/53073872639), is validating the later warning cleanups and the new MSAA fallback regression test from commit `22900d18e7f4b862df585570d78792a1482ae176`. At the time of this update, both Windows jobs have configured successfully and are building; **the follow-up source revision is not yet validated**.
+That successful run tested feature commit `3b82e2746397c4808d9b5dc1436bc64602137f15`.
+
+**Follow-up result — failed (2027-01-01):** Runs [53073872639](https://github.com/mhussaincov92/spokenloom/actions/runs/53073872639) and [53074030888](https://github.com/mhussaincov92/spokenloom/actions/runs/53074030888) both built the later source successfully on Windows Server 2022 and `windows-latest`, but each reported 14/15 tests passing. The only failure was `AccessibilityRuntime`: its new no-COM fallback case attempted to uninitialise COM on a thread that had already used UI Automation. The regular live-region, progress, status text, mutation, and audio soak checks passed in the initial CTest inventory. The three-repeat stress step was skipped because CTest stops the job on the accessibility failure.
+
+**Correction under validation:** Commit `c413d4e803dbf44ef4f2cd87a928996a7a97c42e` moves the no-COM regression case to a fresh worker thread and verifies `CoGetContextToken` returns `CO_E_NOTINITIALIZED` before testing the MSAA name-change event. Run [53126978472](https://github.com/mhussaincov92/spokenloom/actions/runs/53126978472) checks this correction on both Windows runners. Its result is still pending. The validation workflow uploads no artifacts.
 
 The initial results do not replace hands-on playback, NVDA testing, or testing against the user's actual local speech service.
 
