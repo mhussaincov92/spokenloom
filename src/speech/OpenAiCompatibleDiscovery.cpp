@@ -411,6 +411,17 @@ bool requestJson(
         return false;
     }
 
+    // Do not forward a saved bearer key to a redirect destination.
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    if (!WinHttpSetOption(
+            request.get(),
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            &redirectPolicy,
+            sizeof(redirectPolicy))) {
+        error = L"Windows could not disable automatic redirects for service discovery.";
+        return false;
+    }
+
     std::wstring headers = L"Accept: application/json\r\n";
     if (!apiKey.empty()) {
         headers += L"Authorization: Bearer ";
