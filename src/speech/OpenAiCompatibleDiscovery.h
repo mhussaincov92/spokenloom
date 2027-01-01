@@ -33,6 +33,15 @@ struct OllamaSpeechCapabilities {
     std::vector<std::wstring> voices;
 };
 
+// llama.cpp exposes model-specific TTS voices through GET /props. A model
+// name alone is never treated as proof of speech capability.
+struct LlamaCppSpeechCapabilities {
+    bool metadataAvailable{false};
+    bool speechSupportKnown{false};
+    bool speechCapable{false};
+    std::vector<std::wstring> voices;
+};
+
 [[nodiscard]] bool parseOllamaInstalledModels(
     std::string_view utf8Json,
     std::vector<std::wstring>& modelIds,
@@ -57,6 +66,11 @@ struct OllamaSpeechCapabilities {
     OllamaSpeechCapabilities& capabilities,
     std::wstring& error);
 
+[[nodiscard]] bool parseLlamaCppSpeechCapabilities(
+    std::string_view utf8Json,
+    LlamaCppSpeechCapabilities& capabilities,
+    std::wstring& error);
+
 
 // Fetch GET /v1/models from a configured OpenAI-compatible base URL.
 // The base URL must use HTTPS unless it is a loopback or private LAN/VPN address.
@@ -73,6 +87,15 @@ struct OllamaSpeechCapabilities {
     std::wstring_view model,
     std::wstring_view apiKey,
     OllamaSpeechCapabilities& capabilities,
+    std::wstring& error);
+
+// Query llama.cpp's model-aware GET /props endpoint. The model is passed as
+// a URL-encoded query parameter for router-mode servers.
+[[nodiscard]] bool queryLlamaCppSpeechCapabilities(
+    const std::wstring& baseUrl,
+    std::wstring_view model,
+    std::wstring_view apiKey,
+    LlamaCppSpeechCapabilities& capabilities,
     std::wstring& error);
 
 } // namespace spokenloom::speech
