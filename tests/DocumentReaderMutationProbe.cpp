@@ -299,7 +299,6 @@ bool runDeepXmlCase(
 
 bool runPathTraversalCase(
     const std::filesystem::path& path,
-    std::size_t& accepted,
     std::size_t& rejected) {
     const auto archive = makeEpub("%2e%2e/%2e%2e/escape.xhtml");
     if (archive.empty() || !writeBytes(path, archive)) {
@@ -358,7 +357,7 @@ int main() {
         passed = runDeepXmlCase(
             docxPath, accepted) && passed;
         passed = runPathTraversalCase(
-            epubPath, accepted, rejected) && passed;
+            epubPath, rejected) && passed;
         passed = runMutationSweep(
             docxSeed, docxPath, randomState, accepted, rejected) && passed;
         passed = runMutationSweep(
