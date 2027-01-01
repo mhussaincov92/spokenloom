@@ -196,12 +196,17 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
             return FALSE;
         }
 
-        context->discoveryAnnouncer.attach(
+        const bool liveRegionAttached = context->discoveryAnnouncer.attach(
             GetDlgItem(dialog, IDC_SPEECH_SERVICE_DISCOVERY_STATUS));
         SetDlgItemTextW(
             dialog,
             IDC_SPEECH_SERVICE_DISCOVERY_STATUS,
             L"Use Check service / load models to discover available models and, when supported, speech voices.");
+        if (!liveRegionAttached) {
+            // The announcer retains the control handle and emits the MSAA
+            // name-change fallback when UIA live-region setup is unavailable.
+            context->discoveryAnnouncer.announce();
+        }
 
         const auto& settings = *context->settings;
         CheckDlgButton(
