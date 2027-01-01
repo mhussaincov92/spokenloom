@@ -13,6 +13,7 @@
 #include <vector>
 
 #include "audio/OggOpusEncoder.h"
+#include <opusfile.h>
 
 namespace {
 
@@ -213,6 +214,151 @@ OggInspection inspectOggOpus(const std::filesystem::path& path) {
     return result;
 }
 
+struct IndependentOggOpusInspection {
+    bool valid{false};
+    std::uint32_t inputRate{0};
+    int channels{0};
+    std::uint64_t declaredFrames48k{0};
+    std::uint64_t decodedFrames48k{0};
+    bool decodedNonSilentAudio{false};
+    std::string error;
+};
+
+// libopusfile parses and reads the complete Ogg Opus file itself. It does not
+// consume packets extracted by the probe's separate Ogg page parser.
+IndependentOggOpusInspection inspectWithLibOpusFile(
+    const std::filesystem::path& path,
+    std::uint32_t expectedInputRate,
+    int expectedChannels,
+    std::uint64_t expectedFrames48k,
+    bool requireNonSilentAudio) {
+
+    IndependentOggOpusInspection result;
+    std::ifstream input(path, std::ios::binary);
+    if (!input) {
+        result.error = "libopusfile could not open the generated file.";
+        return result;
+    }
+
+    input.seekg(0, std::ios::end);
+    const std::streamoff fileLength = input.tellg();
+    if (fileLength <= 0) {
+        result.error = "The generated Ogg Opus file is empty or its size is unavailable.";
+        return result;
+    }
+    input.seekg(0, std::ios::beg);
+
+    std::vector<unsigned char> bytes(static_cast<std::size_t>(fileLength));
+    if (!input.read(
+            reinterpret_cast<char*>(bytes.data()),
+            static_cast<std::streamsize>(bytes.size()))) {
+        result.error = "Could not read the complete generated Ogg Opus file.";
+        return result;
+    }
+
+    int openError = 0;
+    std::unique_ptr<OggOpusFile, decltype(&op_free)> reader(
+        op_open_memory(bytes.data(), bytes.size(), &openError),
+        &op_free);
+    if (reader == nullptr) {
+        result.error = "libopusfile rejected the Ogg Opus file (error " +
+            std::to_string(openError) + ").";
+        return result;
+    }
+
+    if (op_link_count(reader.get()) != 1 || !op_seekable(reader.get())) {
+        result.error = "libopusfile did not report one complete, seekable Opus stream.";
+        return result;
+    }
+
+    const OpusHead* head = op_head(reader.get(), 0);
+    if (head == nullptr) {
+        result.error = "libopusfile did not expose a valid OpusHead.";
+        return result;
+    }
+
+    result.inputRate = head->input_sample_rate;
+    result.channels = op_channel_count(reader.get(), 0);
+    if (result.inputRate != expectedInputRate ||
+        head->channel_count != expectedChannels ||
+        result.channels != expectedChannels) {
+        result.error = "libopusfile reported an unexpected sample rate or channel layout.";
+        return result;
+    }
+
+    const ogg_int64_t declaredFrames = op_pcm_total(reader.get(), 0);
+    if (declaredFrames < 0) {
+        result.error = "libopusfile could not determine the decoded stream duration.";
+        return result;
+    }
+    result.declaredFrames48k = static_cast<std::uint64_t>(declaredFrames);
+    if (result.declaredFrames48k != expectedFrames48k) {
+        result.error = "libopusfile reported an unexpected decoded duration.";
+        return result;
+    }
+
+    // Opus decodes at 48 kHz. This buffer holds a maximum 120 ms stereo frame.
+    constexpr int maximumSamplesPerChannel = 5'760;
+    std::vector<opus_int16> decoded(
+        static_cast<std::size_t>(maximumSamplesPerChannel) * 2U);
+    for (;;) {
+        int linkIndex = -1;
+        const int decodedSamples = op_read(
+            reader.get(),
+            decoded.data(),
+            static_cast<int>(decoded.size()),
+            &linkIndex);
+        if (decodedSamples < 0) {
+            result.error = "libopusfile failed while decoding (error " +
+                std::to_string(decodedSamples) + ").";
+            return result;
+        }
+        if (decodedSamples == 0) {
+            break;
+        }
+        if (linkIndex != 0) {
+            result.error = "libopusfile unexpectedly entered another chained stream.";
+            return result;
+        }
+
+        const int channels = op_channel_count(reader.get(), linkIndex);
+        if (channels != expectedChannels) {
+            result.error = "The decoded channel count changed within the stream.";
+            return result;
+        }
+
+        const std::size_t sampleValues =
+            static_cast<std::size_t>(decodedSamples) *
+            static_cast<std::size_t>(channels);
+        if (sampleValues > decoded.size()) {
+            result.error = "libopusfile returned more PCM than the supplied buffer can hold.";
+            return result;
+        }
+
+        result.decodedFrames48k += static_cast<std::uint64_t>(decodedSamples);
+        result.decodedNonSilentAudio = result.decodedNonSilentAudio ||
+            std::any_of(
+                decoded.begin(),
+                decoded.begin() + static_cast<std::ptrdiff_t>(sampleValues),
+                [](opus_int16 sample) { return sample != 0; });
+    }
+
+    const ogg_int64_t finalPosition = op_pcm_tell(reader.get());
+    if (result.decodedFrames48k != expectedFrames48k ||
+        finalPosition < 0 ||
+        static_cast<std::uint64_t>(finalPosition) != expectedFrames48k) {
+        result.error = "The decoded sample count or final reader position did not match the expected duration.";
+        return result;
+    }
+    if (requireNonSilentAudio && !result.decodedNonSilentAudio) {
+        result.error = "libopusfile decoded no non-silent audio.";
+        return result;
+    }
+
+    result.valid = true;
+    return result;
+}
+
 bool runEncodingCase(
     std::uint32_t sampleRate,
     spokenloom::audio::ChannelLayout channels,
@@ -275,8 +421,17 @@ bool runEncodingCase(
     }
 
     const OggInspection inspection = inspectOggOpus(destination);
+    const std::uint64_t expectedDecodedFrames48k =
+        static_cast<std::uint64_t>(frameCount) * 48'000ULL / sampleRate;
+    const IndependentOggOpusInspection independentReader =
+        inspectWithLibOpusFile(
+            destination,
+            sampleRate,
+            static_cast<int>(channelCount),
+            expectedDecodedFrames48k,
+            requireNonSilentAudio);
     const std::uint64_t expectedGranule =
-        inspection.preSkip + frameCount * 48'000ULL / sampleRate;
+        inspection.preSkip + expectedDecodedFrames48k;
     const bool correct = inspection.valid &&
         inspection.inputRate == sampleRate &&
         inspection.channels == channelCount &&
@@ -286,27 +441,40 @@ bool runEncodingCase(
             inspection.finalGranulePosition &&
         (inspection.decodedFrames * 48'000ULL / sampleRate) -
             inspection.finalGranulePosition <= 960ULL &&
-        (!requireNonSilentAudio || inspection.decodedNonSilentAudio);
+        (!requireNonSilentAudio || inspection.decodedNonSilentAudio) &&
+        independentReader.valid &&
+        independentReader.inputRate == sampleRate &&
+        independentReader.channels == static_cast<int>(channelCount) &&
+        independentReader.declaredFrames48k == expectedDecodedFrames48k &&
+        independentReader.decodedFrames48k == expectedDecodedFrames48k;
 
     if (!correct) {
+        const std::string detail = !inspection.error.empty()
+            ? inspection.error
+            : (!independentReader.error.empty()
+                ? independentReader.error
+                : "Ogg granule position or independently decoded audio did not match");
         std::cerr << "Generated Ogg Opus validation failed: "
-                  << (inspection.error.empty()
-                      ? "granule position, input rate, channel, decode, or audio-content check mismatch"
-                      : inspection.error)
+                  << detail
                   << "; valid=" << inspection.valid
-                  << ", decoded=" << inspection.decoderAcceptedAllPackets
+                  << ", packet-decoded=" << inspection.decoderAcceptedAllPackets
+                  << ", independent-reader=" << independentReader.valid
+                  << ", independent-reader-error=" << independentReader.error
                   << ", non-silent=" << inspection.decodedNonSilentAudio
                   << ", channels=" << static_cast<unsigned int>(inspection.channels)
                   << ", expected channels=" << channelCount
                   << ", final granule=" << inspection.finalGranulePosition
-                  << ", decoded frames=" << inspection.decodedFrames
+                  << ", packet-decoded frames=" << inspection.decodedFrames
+                  << ", file-reader frames at 48 kHz=" << independentReader.decodedFrames48k
                   << "\n";
     } else {
         std::cout << "PASS: " << sampleRate << " Hz, "
                   << (channelCount == 1 ? "mono" : "stereo")
                   << ", " << bitrate << " bps; "
                   << inspection.pageCount << " Ogg pages; "
-                  << inspection.decodedFrames << " decoded samples/channel; "
+                  << inspection.decodedFrames << " packet-decoded samples/channel; "
+                  << "libopusfile decoded " << independentReader.decodedFrames48k
+                  << " samples/channel at 48 kHz; "
                   << "final granule position " << inspection.finalGranulePosition
                   << "\n";
     }
