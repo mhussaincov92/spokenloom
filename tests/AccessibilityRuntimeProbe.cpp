@@ -1,6 +1,7 @@
 #include <windows.h>
 #include <commctrl.h>
 #include <oleacc.h>
+#include <objbase.h>
 #include <uiautomation.h>
 
 #include <atomic>
@@ -41,6 +42,121 @@ bool check(bool passed, const char* message) {
     }
     std::cout << "PASS: " << message << "\n";
     return true;
+}
+
+DWORD WINAPI runMsaaFallbackWithoutComWorker(void*) {
+    // This worker thread has never called CoInitializeEx. Prove that COM is
+    // genuinely unavailable before exercising the fallback; do not rely on
+    // balancing CoUninitialize calls on the UI Automation test thread.
+    ULONG_PTR contextToken = 0;
+    const HRESULT contextResult = CoGetContextToken(&contextToken);
+    if (contextResult != CO_E_NOTINITIALIZED) {
+        std::cerr << "FAIL: fallback worker unexpectedly has COM initialised.\\n";
+        return 1;
+    }
+
+    HWND parent = CreateWindowExW(
+        0,
+        L"STATIC",
+        L"Spokenloom MSAA fallback probe",
+        WS_OVERLAPPED,
+        0, 0, 320, 100,
+        nullptr,
+        nullptr,
+        GetModuleHandleW(nullptr),
+        nullptr);
+    if (parent == nullptr) {
+        std::cerr << "FAIL: create no-COM fallback parent window.\\n";
+        return 1;
+    }
+
+    HWND status = CreateWindowExW(
+        0,
+        L"STATIC",
+        L"Ready",
+        WS_CHILD | WS_VISIBLE,
+        8, 8, 280, 28,
+        parent,
+        nullptr,
+        GetModuleHandleW(nullptr),
+        nullptr);
+    if (status == nullptr) {
+        DestroyWindow(parent);
+        std::cerr << "FAIL: create no-COM fallback status control.\\n";
+        return 1;
+    }
+
+    ShowWindow(parent, SW_SHOWNOACTIVATE);
+    UpdateWindow(parent);
+    UpdateWindow(status);
+
+    g_expectedStatusControl = status;
+    g_msaaFallbackEventReceived.store(false);
+    HWINEVENTHOOK fallbackHook = SetWinEventHook(
+        EVENT_OBJECT_NAMECHANGE,
+        EVENT_OBJECT_NAMECHANGE,
+        nullptr,
+        winEventCallback,
+        GetCurrentProcessId(),
+        GetCurrentThreadId(),
+        WINEVENT_OUTOFCONTEXT);
+
+    spokenloom::app::LiveRegionAnnouncer fallbackAnnouncer;
+    const bool fallbackAttached = fallbackAnnouncer.attach(status);
+    SetWindowTextW(status, L"Generating audio: 75 percent complete.");
+    fallbackAnnouncer.announce();
+
+    if (fallbackHook != nullptr) {
+        const ULONGLONG deadline = GetTickCount64() + 1000U;
+        while (!g_msaaFallbackEventReceived.load() &&
+               GetTickCount64() < deadline) {
+            MSG message{};
+            while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
+                TranslateMessage(&message);
+                DispatchMessageW(&message);
+            }
+            Sleep(10);
+        }
+        UnhookWinEvent(fallbackHook);
+    }
+
+    const bool fallbackEventReceived =
+        fallbackHook != nullptr && g_msaaFallbackEventReceived.load();
+    fallbackAnnouncer.detach();
+    DestroyWindow(parent);
+
+    bool passed = true;
+    passed = check(
+        !fallbackAttached,
+        "UI Automation live-region setup reports failure when COM is unavailable.") && passed;
+    passed = check(
+        fallbackEventReceived,
+        "MSAA name-change fallback announces the status control on a thread without COM.") && passed;
+    return passed ? 0U : 1U;
+}
+
+bool runMsaaFallbackWithoutComThread() {
+    HANDLE worker = CreateThread(
+        nullptr,
+        0,
+        runMsaaFallbackWithoutComWorker,
+        nullptr,
+        0,
+        nullptr);
+    if (worker == nullptr) {
+        return check(false, "Create an isolated no-COM worker thread for the MSAA fallback test.");
+    }
+
+    const DWORD waitResult = WaitForSingleObject(worker, 10'000U);
+    DWORD exitCode = 1U;
+    const bool readExitCode =
+        waitResult == WAIT_OBJECT_0 &&
+        GetExitCodeThread(worker, &exitCode) != FALSE;
+    CloseHandle(worker);
+
+    return check(
+        readExitCode && exitCode == 0U,
+        "The isolated no-COM MSAA fallback test completes successfully.");
 }
 
 } // namespace
@@ -271,50 +387,10 @@ int main() {
         !announcer.enabled(),
         "The live-region accessibility property is released on detach.") && passed;
 
-    if (ownsComApartment) {
-        // Force IAccPropServices creation to fail with CO_E_NOTINITIALIZED.
-        // attach() must retain the HWND so announce() can use its MSAA fallback.
-        CoUninitialize();
-        spokenloom::app::LiveRegionAnnouncer fallbackAnnouncer;
-        const bool fallbackAttached = fallbackAnnouncer.attach(status);
-        g_expectedStatusControl = status;
-        g_msaaFallbackEventReceived.store(false);
-        HWINEVENTHOOK fallbackHook = SetWinEventHook(
-            EVENT_OBJECT_NAMECHANGE,
-            EVENT_OBJECT_NAMECHANGE,
-            nullptr,
-            winEventCallback,
-            GetCurrentProcessId(),
-            GetCurrentThreadId(),
-            WINEVENT_OUTOFCONTEXT);
-        fallbackAnnouncer.announce();
-        if (fallbackHook != nullptr) {
-            const ULONGLONG deadline = GetTickCount64() + 1000U;
-            while (!g_msaaFallbackEventReceived.load() &&
-                   GetTickCount64() < deadline) {
-                MSG message{};
-                while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE)) {
-                    TranslateMessage(&message);
-                    DispatchMessageW(&message);
-                }
-                Sleep(10);
-            }
-            UnhookWinEvent(fallbackHook);
-        }
-        passed = check(
-            !fallbackAttached,
-            "UI Automation live-region setup reports failure when COM is unavailable.") && passed;
-        passed = check(
-            fallbackHook != nullptr && g_msaaFallbackEventReceived.load(),
-            "MSAA name-change fallback still announces the status control without COM.") && passed;
-        fallbackAnnouncer.detach();
-    } else {
-        passed = check(
-            true,
-            "MSAA fallback setup skipped because this thread did not own its COM apartment.") && passed;
-    }
+    passed = runMsaaFallbackWithoutComThread() && passed;
 
     DestroyWindow(parent);
+    if (ownsComApartment) CoUninitialize();
 
     if (!passed) return 1;
     std::cout << "PASS: accessibility live-region tests succeeded.\n";
