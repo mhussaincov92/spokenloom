@@ -31,7 +31,7 @@ The independent Opus file-reader dependency (`libogg` plus `libopusfile`) is pin
 | `OneCoreRuntime` | Keeps the discovery WinRT apartment alive while the probe copies and releases the cached agile `VoiceInformation` object, then uses it on a worker thread to synthesize a short sample without re-enumerating `AllVoices`; converts the bounded in-memory stream to 24 kHz mono PCM and verifies non-silent audio. Also checks that missing native voice metadata fails clearly. Skips only when no OneCore voice is installed on that runner. |
 | `AccessibilityRuntime` | UI Automation exposes the polite live region and progress/status properties; if live-region registration is unavailable, the MSAA name-change fallback still raises a status event. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
-| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against local fake servers; OpenAI-compatible model-list parsing; Ollama `/api/tags` and `/api/show` metadata; llama.cpp-style model-aware `/props?model=...` voice discovery; loopback/private/public/unclassified endpoint policy; API-key enforcement for speech generation and all remote discovery requests; RIFF/WAVE signature validation and empty-decoded-audio rejection; redirect rejection; direct-versus-proxy route selection. It does not scan a real LAN or contact live Ollama/llama.cpp servers. |
+| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against local fake servers; OpenAI-compatible model-list parsing; Ollama `/api/tags` and `/api/show` metadata; llama.cpp-style model-aware `/props?model=...` voice discovery; loopback/private/public/unclassified endpoint policy; API-key enforcement for speech generation and all remote discovery requests; normal and unknown-length streamed RIFF/WAVE fixtures; malformed-header and empty-decoded-audio rejection; redirect rejection; direct-versus-proxy route selection. It does not scan a real LAN or contact live Ollama/llama.cpp servers. |
 | `AudioStreamingSoak` (opt-in) | Streams 15 minutes through each production encoder using changing PCM block sizes; requires private-memory samples before startup, during streaming, and around finalisation, with a 64 MiB ceiling below either complete PCM input stream; fails rather than skipping the memory check if sampling is unavailable; checks incomplete stereo-frame rejection, final output creation, and abort cleanup. Uses temporary MP3/Ogg files and does not stage WAV. |
 
 Run the normal suite after configuring and building:
@@ -104,7 +104,7 @@ Record the Windows build, server binding, host scope, selected model/voice, outp
 ### 3. Speech-provider failure tests
 
 - Extend the local fake HTTP server with delayed headers, slow body delivery, disconnects, invalid JSON, truncated PCM, oversized responses, and representative HTTP error statuses.
-- [ ] Validate rejection of non-RIFF/WAVE responses before Media Foundation and valid WAV containers that decode to no PCM samples.
+- [ ] Validate normal and unknown-length streamed WAV headers (`0xFFFFFFFF` RIFF/data sizes), plus rejection of non-RIFF/WAVE responses and containers that decode to no PCM samples.
 - Test cancellation before connection, while waiting for headers, during body streaming, and during encoder writes.
 - Verify API keys never appear in status text, console output, error messages, or ordinary preferences.
 - Keep all provider tests deterministic and offline; live Ollama or cloud credentials must never be required by CI.
