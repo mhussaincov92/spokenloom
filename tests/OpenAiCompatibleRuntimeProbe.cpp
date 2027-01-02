@@ -1214,6 +1214,13 @@ Café.)input";
             body.find(R"json("speed")json") == std::string::npos,
         "Speed is omitted unless the user enables the optional parameter.") && passed;
 
+    settings.voice.clear();
+    passed = check(
+        buildOpenAiCompatibleSpeechRequest(settings, L"Use the model's default voice.", body, error) &&
+            body.find(R"json("voice")json") == std::string::npos,
+        "An empty optional voice is omitted so the TTS server can use its own default.") && passed;
+    settings.voice = L"voice_british_01";
+
     settings.sendSpeed = true;
     settings.speed = 9.0;
     passed = check(
