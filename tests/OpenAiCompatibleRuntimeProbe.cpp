@@ -269,10 +269,12 @@ public:
     FakeDiscoveryServer(
         std::string modelsResponse,
         std::string showResponse,
-        std::string propsResponse = "{}")
+        std::string propsResponse = "{}",
+        std::size_t requestCount = 3U)
         : modelsResponse_(std::move(modelsResponse)),
           showResponse_(std::move(showResponse)),
-          propsResponse_(std::move(propsResponse)) {
+          propsResponse_(std::move(propsResponse)),
+          requestCount_(requestCount) {
 
         listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (listener_ == INVALID_SOCKET) return;
@@ -282,7 +284,7 @@ public:
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
         if (bind(listener_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 ||
-            listen(listener_, 3) != 0) {
+            listen(listener_, 4) != 0) {
             closesocket(listener_);
             listener_ = INVALID_SOCKET;
             return;
@@ -296,7 +298,7 @@ public:
         }
 
         port_ = ntohs(address.sin_port);
-        worker_ = std::thread([this]() { serveThreeRequests(); });
+        worker_ = std::thread([this]() { serveRequests(); });
     }
 
     ~FakeDiscoveryServer() {
@@ -327,8 +329,8 @@ public:
     }
 
 private:
-    void serveThreeRequests() {
-        for (int requestIndex = 0; requestIndex < 3; ++requestIndex) {
+    void serveRequests() {
+        for (std::size_t requestIndex = 0; requestIndex < requestCount_; ++requestIndex) {
             SOCKET client = accept(listener_, nullptr, nullptr);
             if (client == INVALID_SOCKET) return;
 
@@ -416,6 +418,7 @@ private:
     std::string modelsResponse_;
     std::string showResponse_;
     std::string propsResponse_;
+    std::size_t requestCount_{3U};
     std::thread worker_;
     mutable std::mutex mutex_;
     std::vector<std::string> requestPaths_;
@@ -486,6 +489,42 @@ bool runOpenAiCompatibleRuntimeTests() {
         passed = check(
             malformedRejected,
             "Malformed llama.cpp voice metadata is rejected safely.") && passed;
+
+        const bool audioModelParsed =
+            spokenloom::speech::parseLlamaCppModelSpeechCapabilities(
+                R"json({"data":[{"id":"qwen3-tts","architecture":{"output_modalities":["text","audio"]}}]})json",
+                L"qwen3-tts", capabilities, error);
+        passed = check(
+            audioModelParsed && capabilities.metadataAvailable &&
+                capabilities.speechSupportKnown && capabilities.speechCapable &&
+                capabilities.voices.empty(),
+            "llama.cpp model metadata confirms audio output even when no named voices are published.") && passed;
+
+        const bool textOnlyModelParsed =
+            spokenloom::speech::parseLlamaCppModelSpeechCapabilities(
+                R"json({"data":[{"id":"chat-model","architecture":{"output_modalities":["text"]}}]})json",
+                L"chat-model", capabilities, error);
+        passed = check(
+            textOnlyModelParsed && capabilities.speechSupportKnown &&
+                !capabilities.speechCapable,
+            "llama.cpp model metadata explicitly distinguishes a text-only model.") && passed;
+
+        const bool unrelatedModelRemainsUnknown =
+            spokenloom::speech::parseLlamaCppModelSpeechCapabilities(
+                R"json({"data":[{"id":"other-model","architecture":{"output_modalities":["text"]}}]})json",
+                L"qwen3-tts", capabilities, error);
+        passed = check(
+            unrelatedModelRemainsUnknown && capabilities.metadataAvailable &&
+                !capabilities.speechSupportKnown,
+            "Missing selected-model metadata does not infer speech capability.") && passed;
+
+        const bool malformedModalitiesRejected =
+            !spokenloom::speech::parseLlamaCppModelSpeechCapabilities(
+                R"json({"data":[{"id":"qwen3-tts","architecture":{"output_modalities":"audio"}}]})json",
+                L"qwen3-tts", capabilities, error);
+        passed = check(
+            malformedModalitiesRejected,
+            "Malformed llama.cpp output-modality metadata is rejected safely.") && passed;
     }
 
     {
@@ -540,6 +579,32 @@ bool runOpenAiCompatibleRuntimeTests() {
                     bodies.size() == 3U &&
                     bodies[1].find(R"json("model":"phonon")json") != std::string::npos,
                 "Compatible model discovery uses /v1/models, Ollama /api/show and model-aware llama.cpp /props.") && passed;
+        }
+    }
+
+    {
+        FakeDiscoveryServer server(
+            R"json({"object":"list","data":[{"id":"qwen3-tts","architecture":{"output_modalities":["text","audio"]}}]})json",
+            "{}",
+            "{}",
+            2U);
+        if (server.valid()) {
+            const std::wstring baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            spokenloom::speech::LlamaCppSpeechCapabilities capabilities;
+            std::wstring discoveryError;
+            const bool inspected =
+                spokenloom::speech::queryLlamaCppSpeechCapabilities(
+                    baseUrl, L"qwen3-tts", L"", capabilities, discoveryError);
+            const auto paths = server.requestPaths();
+            passed = check(
+                inspected && capabilities.metadataAvailable &&
+                    capabilities.speechSupportKnown && capabilities.speechCapable &&
+                    capabilities.voices.empty() &&
+                    paths.size() == 2U &&
+                    paths[0] == "/props?model=qwen3-tts" &&
+                    paths[1] == "/v1/models",
+                "llama.cpp discovery falls back to /v1/models audio modalities when /props has no voice list.") && passed;
         }
     }
 
