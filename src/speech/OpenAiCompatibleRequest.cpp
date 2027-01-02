@@ -349,10 +349,6 @@ bool buildOpenAiCompatibleSpeechRequest(
         error = L"Enter a model name for the speech service.";
         return false;
     }
-    if (settings.voice.empty()) {
-        error = L"Enter a voice name for the speech service.";
-        return false;
-    }
     if (text.empty()) {
         error = L"There is no text to send to the speech service.";
         return false;
@@ -390,11 +386,13 @@ bool buildOpenAiCompatibleSpeechRequest(
         return false;
     }
 
-    jsonBody += ",\"voice\":";
-    if (!appendWideJsonString(settings.voice, jsonBody)) {
-        error = L"The voice name contains invalid Unicode.";
-        jsonBody.clear();
-        return false;
+    if (!settings.voice.empty()) {
+        jsonBody += ",\"voice\":";
+        if (!appendWideJsonString(settings.voice, jsonBody)) {
+            error = L"The voice name contains invalid Unicode.";
+            jsonBody.clear();
+            return false;
+        }
     }
 
     jsonBody += ",\"response_format\":\"wav\"";
