@@ -365,7 +365,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
         SetDlgItemTextW(
             dialog,
             IDC_SPEECH_SERVICE_VOICE,
-            settings.voice.empty() ? L"default" : settings.voice.c_str());
+            settings.voice.c_str());
         SetDlgItemTextW(
             dialog,
             IDC_SPEECH_SERVICE_INSTRUCTIONS,
@@ -695,23 +695,46 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                         context->speechSupportKnown = true;
                         context->speechCapable = true;
                         context->checkedLlamaCppModel = true;
+                        context->checkedOllamaModel = false;
                         context->checkedBaseUrl = baseUrl;
                         context->checkedModel = model;
 
-                        const std::wstring selectedVoice =
-                            chooseDefaultVoice(llamaCapabilities.voices, currentVoice);
+                        const std::wstring selectedVoice = llamaCapabilities.voices.empty()
+                            ? std::wstring{}
+                            : chooseDefaultVoice(llamaCapabilities.voices, currentVoice);
                         populateEditableCombo(
                             dialog, IDC_SPEECH_SERVICE_VOICE,
                             llamaCapabilities.voices, selectedVoice);
                         applyLlamaCppSpeechControls(dialog);
 
+                        const std::wstring voiceSummary = llamaCapabilities.voices.empty()
+                            ? L"No named voices were published. Leave Voice blank to use the model's default voice."
+                            : std::to_wstring(llamaCapabilities.voices.size()) +
+                                L" named voices were loaded.";
                         setDiscoveryStatus(
                             dialog, *context,
-                            L"llama.cpp reports that this model has text-to-speech voices. " +
-                            std::to_wstring(llamaCapabilities.voices.size()) +
-                            L" voices were loaded. WAV output is supported. Adjustable speed is model-dependent; "
+                            L"llama.cpp confirms that this model can generate audio. " +
+                            voiceSummary +
+                            L" WAV output is supported. Adjustable speed is model-dependent; "
                             L"a model that does not support it may return an HTTP 400 error. "
                             L"Custom instructions are ignored by llama.cpp and have been disabled.");
+                        return TRUE;
+                    }
+
+                    if (llamaMetadataLoaded &&
+                        llamaCapabilities.speechSupportKnown &&
+                        !llamaCapabilities.speechCapable) {
+                        context->metadataChecked = true;
+                        context->speechSupportKnown = true;
+                        context->speechCapable = false;
+                        context->checkedOllamaModel = false;
+                        context->checkedLlamaCppModel = true;
+                        context->checkedBaseUrl = baseUrl;
+                        context->checkedModel = model;
+                        setDiscoveryStatus(
+                            dialog, *context,
+                            L"llama.cpp explicitly lists this model without audio output. "
+                            L"Choose a speech-capable model before enabling this provider.");
                         return TRUE;
                     }
 
@@ -719,10 +742,12 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                         context->metadataChecked = true;
                         context->speechSupportKnown = false;
                         context->speechCapable = false;
+                        context->checkedOllamaModel = false;
+                        context->checkedLlamaCppModel = true;
                         context->checkedBaseUrl = baseUrl;
                         context->checkedModel = model;
                         const std::wstring status =
-                            L"The server returned llama.cpp-style /props metadata, but it did not include an explicit TTS voice list. "
+                            L"llama.cpp metadata did not confirm whether this model can generate audio. "
                             L"Speech capability remains unknown. You can enter a model and voice manually. " +
                             llamaError;
                         setDiscoveryStatus(dialog, *context, status);
@@ -745,6 +770,7 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                 context->speechSupportKnown = capabilities.speechSupportKnown;
                 context->speechCapable = capabilities.speechCapable;
                 context->checkedOllamaModel = true;
+                context->checkedLlamaCppModel = false;
                 context->checkedBaseUrl = baseUrl;
                 context->checkedModel = model;
 
@@ -882,17 +908,27 @@ INT_PTR CALLBACK speechServiceDialogProcedure(
                     wipe(typedApiKey);
                     return TRUE;
                 }
-                if (proposed.voice.empty() &&
-                    sameCheckedModel && context->speechSupportKnown &&
-                    context->speechCapable) {
-                    proposed.voice = L"default";
-                } else if (proposed.voice.empty()) {
-                    showValidationError(
-                        dialog,
-                        IDC_SPEECH_SERVICE_VOICE,
-                        L"Enter the voice name supported by your service.");
-                    wipe(typedApiKey);
-                    return TRUE;
+                if (proposed.voice.empty()) {
+                    if (sameCheckedModel &&
+                        context->speechSupportKnown &&
+                        context->speechCapable &&
+                        context->checkedOllamaModel) {
+                        proposed.voice = L"default";
+                    } else if (sameCheckedModel &&
+                               context->speechSupportKnown &&
+                               context->speechCapable &&
+                               context->checkedLlamaCppModel) {
+                        // llama.cpp chooses the model's default voice when the
+                        // voice field is omitted, including models without a
+                        // predefined /props voice list.
+                    } else {
+                        showValidationError(
+                            dialog,
+                            IDC_SPEECH_SERVICE_VOICE,
+                            L"Enter the voice name supported by your service.");
+                        wipe(typedApiKey);
+                        return TRUE;
+                    }
                 }
                 if (!speech::resolveOpenAiCompatibleEndpoint(
                         proposed.baseUrl,
