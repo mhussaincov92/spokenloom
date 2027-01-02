@@ -162,6 +162,11 @@ bool streamWavAsPcm16(
         error = "The speech service returned an empty, oversized, or unsupported WAV response.";
         return false;
     }
+    if (std::memcmp(wavBytes.data(), "RIFF", 4U) != 0 ||
+        std::memcmp(wavBytes.data() + 8U, "WAVE", 4U) != 0) {
+        error = "The speech service response is not a valid RIFF/WAVE audio file.";
+        return false;
+    }
 
     ComApartmentSession com;
     if (FAILED(com.result) && com.result != RPC_E_CHANGED_MODE) {
@@ -261,6 +266,7 @@ bool streamWavAsPcm16(
         return false;
     }
 
+    bool deliveredAudioSamples = false;
     for (;;) {
         if (stopToken.stop_requested()) {
             error = "Conversion cancelled.";
@@ -311,6 +317,7 @@ bool streamWavAsPcm16(
                 currentLength / sizeof(std::int16_t));
             std::memcpy(samples.data(), data, currentLength);
             delivered = sink.onPcm16(samples);
+            if (delivered) deliveredAudioSamples = true;
         }
 
         const HRESULT unlockResult = buffer->Unlock();
@@ -324,7 +331,15 @@ bool streamWavAsPcm16(
         }
     }
 
-    return !stopToken.stop_requested();
+    if (stopToken.stop_requested()) {
+        error = "Conversion cancelled.";
+        return false;
+    }
+    if (!deliveredAudioSamples) {
+        error = "The speech service returned a WAV file with no decoded audio samples.";
+        return false;
+    }
+    return true;
 }
 
 bool readHttpAudio(
@@ -339,7 +354,9 @@ bool readHttpAudio(
 
     UniqueWinHttpHandle session(WinHttpOpen(
         L"Spokenloom/0.1",
-        WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+        endpoint.directConnection
+            ? WINHTTP_ACCESS_TYPE_NO_PROXY
+            : WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
         WINHTTP_NO_PROXY_NAME,
         WINHTTP_NO_PROXY_BYPASS,
         0));
@@ -366,6 +383,18 @@ bool readHttpAudio(
         endpoint.requestFlags));
     if (request.get() == nullptr) {
         error = "Windows could not create the speech request.";
+        return false;
+    }
+
+    // Book text and bearer credentials must never be forwarded to an
+    // unreviewed Location supplied by the speech server.
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_NEVER;
+    if (!WinHttpSetOption(
+            request.get(),
+            WINHTTP_OPTION_REDIRECT_POLICY,
+            &redirectPolicy,
+            sizeof(redirectPolicy))) {
+        error = "Windows could not disable automatic redirects for the speech request.";
         return false;
     }
 
@@ -581,20 +610,12 @@ bool OpenAiCompatibleSpeechProvider::generate(
         return false;
     }
 
-    const std::wstring hostLower = [&]() {
-        std::wstring value = endpoint.host;
-        std::transform(value.begin(), value.end(), value.begin(),
-            [](wchar_t c) { return static_cast<wchar_t>(towlower(c)); });
-        return value;
-    }();
-    const bool localEndpoint =
-        hostLower == L"localhost" ||
-        hostLower == L"127.0.0.1" ||
-        hostLower == L"::1";
-    if (!localEndpoint && apiKey_.empty()) {
+    if (requiresOpenAiCompatibleApiKey(
+            classifyOpenAiCompatibleHost(endpoint.host)) &&
+        apiKey_.empty()) {
         error =
-            "A remote speech service requires an API key. "
-            "Local loopback speech services may be used without one.";
+            "A public or unclassified remote speech service requires an API key. "
+            "Loopback and private LAN/VPN services may be used without one.";
         return false;
     }
 

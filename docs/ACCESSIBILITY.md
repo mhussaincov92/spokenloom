@@ -58,11 +58,17 @@ Manual NVDA regression steps:
 3. With a local Ollama server, confirm the Model selector is populated from the model list. Select a model that reports the `speech` capability and check again. Confirm the Voice selector lists the reported voices and that an available default voice can be selected.
 4. For a confirmed Ollama speech model, verify that variable-speed and custom-instructions controls are disabled and explained by the status text. Do not infer support from a model name alone.
 5. Select an Ollama model that does not report `speech`. Confirm the status says it is not speech-capable and that Save does not enable that model as a speech provider.
-6. Test an OpenAI-compatible service that does not expose Ollama metadata. Confirm the result says capability is unknown, not unsupported, and that manual model/voice entry remains operable.
-7. After a successful check, Tab from the Model selector through Voice to Save. Confirm the check result is retained and saving does not silently restore unsupported controls.
-8. Change the service URL or selected model. Confirm the previous capability result is invalidated, generic controls are re-enabled, and the user is prompted to check again.
-9. Confirm a typed API key is never announced or displayed as plain text. A saved credential must remain in Windows Credential Manager and the key must not appear in ordinary preferences.
-10. Confirm the status message can be reached with the screen reader's object navigation, and that no discovery action requires a mouse.
+6. Configure a llama.cpp server with a TTS-capable model. When `/props?model=...` reports named voices, confirm the Voice selector contains those exact names and no invented entries. Then test a model whose `architecture.output_modalities` includes `audio` but whose `/props` response has no named voices: NVDA must announce that the Voice field may stay blank to use the model default; leave it blank, save, and verify that a short conversion uses the server's default voice. Confirm custom instructions are disabled because llama.cpp ignores them, and the status explains that adjustable speed depends on the model.
+7. Test an OpenAI-compatible service that exposes neither Ollama nor llama.cpp speech metadata. Confirm the result says capability is unknown, not unsupported, and that manual model/voice entry remains operable.
+8. After a successful check, Tab from the Model selector through Voice to Save. Confirm the check result is retained and saving does not silently restore unsupported controls.
+9. Change the service URL or selected model. Confirm the previous capability result is invalidated, generic controls are re-enabled, and the user is prompted to check again.
+10. Confirm a typed API key is never announced or displayed as plain text. A saved credential must remain in Windows Credential Manager and the key must not appear in ordinary preferences.
+11. Confirm the status message can be reached with the screen reader's object navigation, and that no discovery action requires a mouse.
+12. On a PC with Ollama running, open the dialog and confirm NVDA announces that Ollama was found on this PC. Confirm the endpoint-scope text says “This PC”, not “private network”.
+13. Activate **Scan local network** using the keyboard. NVDA should announce that only the current private Wi-Fi/Ethernet IPv4 segment is being checked, then announce the number of servers found or a useful no-results/error message.
+14. Inspect the discovered-server combo. Each entry must clearly distinguish Ollama on this PC from Ollama on a private-network device. Selecting an entry must announce its endpoint scope.
+15. Select a private-network server. Confirm the warning identifies that it is another device and that book text will be sent there. The default action must be No; cancelling must leave the service unchanged.
+16. Enter a public IP or an unclassified hostname. Confirm the scope text calls it remote/unclassified, plain HTTP is rejected, and HTTPS plus an API key are required. Enter a private RFC1918 address and confirm it is identified as private LAN/VPN rather than public internet.
 
 A passing automated build does not replace these manual NVDA checks. The network discovery uses finite timeouts, but the current Check action runs synchronously in the dialog; assess responsiveness with both a fast local service and an unavailable endpoint.
 

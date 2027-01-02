@@ -201,6 +201,7 @@ std::vector<SpeechVoiceInfo> enumerateOneCoreVoices(std::wstring& error) {
             }
             voice.gender = genderName(installedVoice.Gender());
             voice.description = installedVoice.Description().c_str();
+            voice.nativeOneCoreVoice = installedVoice;
 
             if (!voice.id.empty()) {
                 voices.push_back(std::move(voice));

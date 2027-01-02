@@ -24,7 +24,6 @@
 #include <cstring>
 #include <cstdio>
 #include <limits>
-#include <optional>
 #include <stop_token>
 #include <string>
 #include <utility>
@@ -458,26 +457,16 @@ bool WindowsOneCoreSpeechProvider::generate(
         ONECORE_TRACE("generate entered; initialising WinRT apartment");
         WinRtApartment apartment;
         ONECORE_TRACE("WinRT apartment ready");
-        ONECORE_TRACE("calling SpeechSynthesizer::AllVoices");
-        auto installedVoices = SpeechSynthesizer::AllVoices();
-        ONECORE_TRACE("AllVoices returned " + std::to_string(installedVoices.Size()));
-        std::optional<VoiceInformation> selectedVoice;
-        const winrt::hstring requestedVoiceId(voice_.id);
-        for (const auto& installedVoice : installedVoices) {
-            if (installedVoice.Id() == requestedVoiceId) {
-                selectedVoice = installedVoice;
-                break;
-            }
-        }
-        if (!selectedVoice.has_value()) {
-            error = "The selected Windows OneCore voice is no longer installed. Refresh the voice list.";
+        ONECORE_TRACE("using the cached agile VoiceInformation object");
+        const VoiceInformation selectedVoice = voice_.nativeOneCoreVoice;
+        if (!selectedVoice) {
+            error = "The selected Windows OneCore voice is no longer available. Refresh the voice list.";
             return false;
         }
-        ONECORE_TRACE("matched selected voice");
 
         SpeechSynthesizer synthesizer;
         ONECORE_TRACE("SpeechSynthesizer constructed");
-        synthesizer.Voice(*selectedVoice);
+        synthesizer.Voice(selectedVoice);
         ONECORE_TRACE("selected voice assigned to synthesizer");
 
         // Keep WinRT voice discovery/selection separate from Media Foundation

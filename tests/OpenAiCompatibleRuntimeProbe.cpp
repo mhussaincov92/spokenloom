@@ -77,6 +77,22 @@ std::vector<unsigned char> makeTestWav() {
     return bytes;
 }
 
+std::vector<unsigned char> makeEmptyTestWav() {
+    auto bytes = makeTestWav();
+    bytes.resize(44U);
+    putLittleEndian32(bytes, 4U, 36U);
+    putLittleEndian32(bytes, 40U, 0U);
+    return bytes;
+}
+
+std::vector<unsigned char> makeStreamingTestWav() {
+    auto bytes = makeTestWav();
+    // Ollama and llama.cpp use unknown-length WAV headers for streamed output.
+    putLittleEndian32(bytes, 4U, 0xFFFFFFFFU);
+    putLittleEndian32(bytes, 40U, 0xFFFFFFFFU);
+    return bytes;
+}
+
 bool sendAll(SOCKET socket, const char* data, std::size_t size) {
     std::size_t offset = 0;
     while (offset < size) {
@@ -94,10 +110,11 @@ class FakeSpeechServer final {
 public:
     explicit FakeSpeechServer(
         unsigned int responseStatus = 200U,
-        DWORD responseDelayMs = 0U)
+        DWORD responseDelayMs = 0U,
+        std::vector<unsigned char> wav = makeTestWav())
         : responseStatus_(responseStatus),
           responseDelayMs_(responseDelayMs),
-          wav_(makeTestWav()) {
+          wav_(std::move(wav)) {
 
         listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (listener_ == INVALID_SOCKET) return;
@@ -213,13 +230,19 @@ private:
         const std::string statusText =
             responseStatus_ == 200U ? "200 OK" :
             responseStatus_ == 401U ? "401 Unauthorized" :
+            responseStatus_ == 302U ? "302 Found" :
             "500 Test Failure";
         const std::string responseBody =
             responseStatus_ == 200U
                 ? std::string(reinterpret_cast<const char*>(wav_.data()), wav_.size())
                 : "test error";
+        const std::string redirectHeader =
+            responseStatus_ == 302U
+                ? "Location: http://127.0.0.1:1/redirected\r\n"
+                : "";
         const std::string responseHeaders =
             "HTTP/1.1 " + statusText + "\r\n" +
+            redirectHeader +
             "Content-Type: audio/wav\r\n" +
             "Content-Length: " + std::to_string(responseBody.size()) + "\r\n" +
             "Connection: close\r\n\r\n";
@@ -243,9 +266,17 @@ private:
 
 class FakeDiscoveryServer final {
 public:
-    FakeDiscoveryServer(std::string modelsResponse, std::string showResponse)
+    FakeDiscoveryServer(
+        std::string modelsResponse,
+        std::string showResponse,
+        std::string propsResponse = "{}",
+        std::size_t requestCount = 3U,
+        unsigned int propsStatus = 200U)
         : modelsResponse_(std::move(modelsResponse)),
-          showResponse_(std::move(showResponse)) {
+          showResponse_(std::move(showResponse)),
+          propsResponse_(std::move(propsResponse)),
+          requestCount_(requestCount),
+          propsStatus_(propsStatus) {
 
         listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (listener_ == INVALID_SOCKET) return;
@@ -255,7 +286,7 @@ public:
         address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
         address.sin_port = 0;
         if (bind(listener_, reinterpret_cast<const sockaddr*>(&address), sizeof(address)) != 0 ||
-            listen(listener_, 2) != 0) {
+            listen(listener_, 4) != 0) {
             closesocket(listener_);
             listener_ = INVALID_SOCKET;
             return;
@@ -269,7 +300,7 @@ public:
         }
 
         port_ = ntohs(address.sin_port);
-        worker_ = std::thread([this]() { serveTwoRequests(); });
+        worker_ = std::thread([this]() { serveRequests(); });
     }
 
     ~FakeDiscoveryServer() {
@@ -300,8 +331,8 @@ public:
     }
 
 private:
-    void serveTwoRequests() {
-        for (int requestIndex = 0; requestIndex < 2; ++requestIndex) {
+    void serveRequests() {
+        for (std::size_t requestIndex = 0; requestIndex < requestCount_; ++requestIndex) {
             SOCKET client = accept(listener_, nullptr, nullptr);
             if (client == INVALID_SOCKET) return;
 
@@ -366,10 +397,21 @@ private:
                 requestBodies_.push_back(requestBody);
             }
 
+            const bool isPropsRequest =
+                requestPath.rfind("/props", 0) == 0;
             const std::string& responseBody =
-                requestPath == "/v1/models" ? modelsResponse_ : showResponse_;
+                requestPath == "/v1/models" ? modelsResponse_ :
+                isPropsRequest ? propsResponse_ :
+                showResponse_;
+            const unsigned int responseStatus =
+                isPropsRequest ? propsStatus_ : 200U;
+            const char* responseReason =
+                responseStatus == 404U ? "Not Found" :
+                responseStatus == 405U ? "Method Not Allowed" :
+                responseStatus == 501U ? "Not Implemented" : "OK";
             const std::string responseHeaders =
-                "HTTP/1.1 200 OK\r\n"
+                "HTTP/1.1 " + std::to_string(responseStatus) + " " +
+                responseReason + "\r\n"
                 "Content-Type: application/json\r\n" +
                 std::string("Content-Length: ") +
                 std::to_string(responseBody.size()) +
@@ -386,6 +428,9 @@ private:
     unsigned short port_{0};
     std::string modelsResponse_;
     std::string showResponse_;
+    std::string propsResponse_;
+    std::size_t requestCount_{3U};
+    unsigned int propsStatus_{200U};
     std::thread worker_;
     mutable std::mutex mutex_;
     std::vector<std::string> requestPaths_;
@@ -414,10 +459,91 @@ bool runOpenAiCompatibleRuntimeTests() {
     if (WSAStartup(MAKEWORD(2, 2), &winsock) != 0) return false;
 
     bool passed = true;
+    passed = check(
+        !spokenloom::speech::requiresOpenAiCompatibleApiKey(
+            spokenloom::speech::OpenAiCompatibleNetworkScope::Loopback) &&
+        !spokenloom::speech::requiresOpenAiCompatibleApiKey(
+            spokenloom::speech::OpenAiCompatibleNetworkScope::PrivateNetwork),
+        "Loopback and private LAN/VPN endpoints may be used without an API key.") && passed;
+    passed = check(
+        spokenloom::speech::requiresOpenAiCompatibleApiKey(
+            spokenloom::speech::OpenAiCompatibleNetworkScope::PublicNetwork) &&
+        spokenloom::speech::requiresOpenAiCompatibleApiKey(
+            spokenloom::speech::OpenAiCompatibleNetworkScope::UnclassifiedHost),
+        "Public and unclassified endpoints require an API key.") && passed;
+    {
+        spokenloom::speech::LlamaCppSpeechCapabilities capabilities;
+        std::wstring error;
+        const bool parsed = spokenloom::speech::parseLlamaCppSpeechCapabilities(
+            R"json({"default_generation_settings":{},"voices":["speaker-1"]})json",
+            capabilities,
+            error);
+        passed = check(
+            parsed && capabilities.metadataAvailable &&
+                capabilities.speechSupportKnown &&
+                capabilities.speechCapable &&
+                capabilities.voices.size() == 1U,
+            "llama.cpp /props marks speech capability only when it explicitly returns TTS voices.") && passed;
+
+        const bool unknownParsed = spokenloom::speech::parseLlamaCppSpeechCapabilities(
+            R"json({"default_generation_settings":{},"modalities":["text"]})json",
+            capabilities,
+            error);
+        passed = check(
+            unknownParsed && capabilities.metadataAvailable &&
+                !capabilities.speechSupportKnown && !capabilities.speechCapable,
+            "llama.cpp metadata without a voice list leaves speech capability unknown.") && passed;
+
+        const bool malformedRejected = !spokenloom::speech::parseLlamaCppSpeechCapabilities(
+            R"json({"voices":"not-an-array"})json",
+            capabilities,
+            error);
+        passed = check(
+            malformedRejected,
+            "Malformed llama.cpp voice metadata is rejected safely.") && passed;
+
+        const bool audioModelParsed =
+            spokenloom::speech::parseLlamaCppModelSpeechCapabilities(
+                R"json({"data":[{"id":"qwen3-tts","architecture":{"output_modalities":["text","audio"]}}]})json",
+                L"qwen3-tts", capabilities, error);
+        passed = check(
+            audioModelParsed && capabilities.metadataAvailable &&
+                capabilities.speechSupportKnown && capabilities.speechCapable &&
+                capabilities.voices.empty(),
+            "llama.cpp model metadata confirms audio output even when no named voices are published.") && passed;
+
+        const bool textOnlyModelParsed =
+            spokenloom::speech::parseLlamaCppModelSpeechCapabilities(
+                R"json({"data":[{"id":"chat-model","architecture":{"output_modalities":["text"]}}]})json",
+                L"chat-model", capabilities, error);
+        passed = check(
+            textOnlyModelParsed && capabilities.speechSupportKnown &&
+                !capabilities.speechCapable,
+            "llama.cpp model metadata explicitly distinguishes a text-only model.") && passed;
+
+        const bool unrelatedModelRemainsUnknown =
+            spokenloom::speech::parseLlamaCppModelSpeechCapabilities(
+                R"json({"data":[{"id":"other-model","architecture":{"output_modalities":["text"]}}]})json",
+                L"qwen3-tts", capabilities, error);
+        passed = check(
+            unrelatedModelRemainsUnknown && capabilities.metadataAvailable &&
+                !capabilities.speechSupportKnown,
+            "Missing selected-model metadata does not infer speech capability.") && passed;
+
+        const bool malformedModalitiesRejected =
+            !spokenloom::speech::parseLlamaCppModelSpeechCapabilities(
+                R"json({"data":[{"id":"qwen3-tts","architecture":{"output_modalities":"audio"}}]})json",
+                L"qwen3-tts", capabilities, error);
+        passed = check(
+            malformedModalitiesRejected,
+            "Malformed llama.cpp output-modality metadata is rejected safely.") && passed;
+    }
+
     {
         FakeDiscoveryServer server(
             R"json({"object":"list","data":[{"id":"phonon"},{"id":"gemma4:e2b"}]})json",
-            R"json({"capabilities":["completion","speech"],"voices":["default","Zoey","Freya"]})json");
+            R"json({"capabilities":["completion","speech"],"voices":["default","Zoey","Freya"]})json",
+            R"json({"voices":["female","male","default"]})json");
         passed = check(
             server.valid(),
             "Create a local fake model-discovery endpoint.") && passed;
@@ -443,15 +569,80 @@ bool runOpenAiCompatibleRuntimeTests() {
                     capabilities.voices.size() == 3U,
                 "The live discovery client reads Ollama speech capability and voices from POST /api/show.") && passed;
 
+            spokenloom::speech::LlamaCppSpeechCapabilities llamaCapabilities;
+            const bool llamaInspected =
+                spokenloom::speech::queryLlamaCppSpeechCapabilities(
+                    baseUrl, L"phonon", L"", llamaCapabilities, discoveryError);
+            passed = check(
+                llamaInspected &&
+                    llamaCapabilities.metadataAvailable &&
+                    llamaCapabilities.speechSupportKnown &&
+                    llamaCapabilities.speechCapable &&
+                    llamaCapabilities.voices.size() == 3U,
+                "The llama.cpp-compatible discovery client reads the model's explicit TTS voices from GET /props.") && passed;
+
             const auto paths = server.requestPaths();
             const auto bodies = server.requestBodies();
             passed = check(
-                paths.size() == 2U &&
+                paths.size() == 3U &&
                     paths[0] == "/v1/models" &&
                     paths[1] == "/api/show" &&
-                    bodies.size() == 2U &&
+                    paths[2] == "/props?model=phonon" &&
+                    bodies.size() == 3U &&
                     bodies[1].find(R"json("model":"phonon")json") != std::string::npos,
-                "Model discovery uses the expected routes and sends the selected model to Ollama.") && passed;
+                "Compatible model discovery uses /v1/models, Ollama /api/show and model-aware llama.cpp /props.") && passed;
+        }
+    }
+
+    {
+        FakeDiscoveryServer server(
+            R"json({"object":"list","data":[{"id":"qwen3-tts","architecture":{"output_modalities":["text","audio"]}}]})json",
+            "{}",
+            "{}",
+            2U);
+        if (server.valid()) {
+            const std::wstring baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            spokenloom::speech::LlamaCppSpeechCapabilities capabilities;
+            std::wstring discoveryError;
+            const bool inspected =
+                spokenloom::speech::queryLlamaCppSpeechCapabilities(
+                    baseUrl, L"qwen3-tts", L"", capabilities, discoveryError);
+            const auto paths = server.requestPaths();
+            passed = check(
+                inspected && capabilities.metadataAvailable &&
+                    capabilities.speechSupportKnown && capabilities.speechCapable &&
+                    capabilities.voices.empty() &&
+                    paths.size() == 2U &&
+                    paths[0] == "/props?model=qwen3-tts" &&
+                    paths[1] == "/v1/models",
+                "llama.cpp discovery falls back to /v1/models audio modalities when /props has no voice list.") && passed;
+        }
+    }
+
+    {
+        FakeDiscoveryServer server(
+            R"json({"object":"list","data":[{"id":"qwen3-tts","architecture":{"output_modalities":["text","audio"]}}]})json",
+            "{}",
+            "{}",
+            2U,
+            404U);
+        if (server.valid()) {
+            const std::wstring baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            spokenloom::speech::LlamaCppSpeechCapabilities capabilities;
+            std::wstring discoveryError;
+            const bool inspected =
+                spokenloom::speech::queryLlamaCppSpeechCapabilities(
+                    baseUrl, L"qwen3-tts", L"", capabilities, discoveryError);
+            const auto paths = server.requestPaths();
+            passed = check(
+                inspected && capabilities.speechSupportKnown &&
+                    capabilities.speechCapable && capabilities.voices.empty() &&
+                    paths.size() == 2U &&
+                    paths[0] == "/props?model=qwen3-tts" &&
+                    paths[1] == "/v1/models",
+                "llama.cpp discovery falls back to model output modalities when /props returns HTTP 404.") && passed;
         }
     }
 
@@ -463,6 +654,37 @@ bool runOpenAiCompatibleRuntimeTests() {
                 L"http://speech.example.com/v1", L"", models, discoveryError) &&
                 !discoveryError.empty(),
             "Plain HTTP discovery to a non-loopback host is refused before connecting.") && passed;
+    }
+
+    {
+        const std::wstring remoteBaseUrl = L"https://speech.example.com/v1";
+        std::vector<std::wstring> models;
+        spokenloom::speech::OllamaSpeechCapabilities ollamaCapabilities;
+        spokenloom::speech::LlamaCppSpeechCapabilities llamaCapabilities;
+        std::wstring discoveryError;
+
+        const bool modelListBlocked =
+            !spokenloom::speech::discoverOpenAiCompatibleModels(
+                remoteBaseUrl, L"", models, discoveryError) &&
+            discoveryError.find(L"API key") != std::wstring::npos;
+        discoveryError.clear();
+
+        const bool ollamaMetadataBlocked =
+            !spokenloom::speech::queryOllamaSpeechCapabilities(
+                remoteBaseUrl, L"speech-model", L"",
+                ollamaCapabilities, discoveryError) &&
+            discoveryError.find(L"API key") != std::wstring::npos;
+        discoveryError.clear();
+
+        const bool llamaMetadataBlocked =
+            !spokenloom::speech::queryLlamaCppSpeechCapabilities(
+                remoteBaseUrl, L"speech-model", L"",
+                llamaCapabilities, discoveryError) &&
+            discoveryError.find(L"API key") != std::wstring::npos;
+
+        passed = check(
+            modelListBlocked && ollamaMetadataBlocked && llamaMetadataBlocked,
+            "Remote model-list, Ollama and llama.cpp discovery all require an API key before connecting.") && passed;
     }
 
     {
@@ -522,6 +744,113 @@ bool runOpenAiCompatibleRuntimeTests() {
             passed = check(
                 progressCharacters.load() > 0U,
                 "Text progress is reported after a rendered segment.") && passed;
+        }
+    }
+
+    {
+        FakeSpeechServer server(200U, 0U, makeStreamingTestWav());
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"phonon";
+            settings.voice = L"default";
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Decode an Ollama-style streamed WAV response.",
+                request, sink, std::stop_token{}, error);
+            passed = check(
+                generated && !sink.samples_.empty(),
+                "The provider decodes WAV responses with unknown-length RIFF and data fields used by Ollama and llama.cpp.") && passed;
+        }
+    }
+
+    {
+        auto malformedWav = makeTestWav();
+        std::memcpy(malformedWav.data(), "JUNK", 4U);
+        FakeSpeechServer server(200U, 0U, std::move(malformedWav));
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"af_heart";
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Reject a response that is not a WAV file.",
+                request, sink, std::stop_token{}, error);
+            passed = check(
+                !generated && error.find("RIFF/WAVE") != std::string::npos,
+                "A successful HTTP response with a non-WAV body is rejected with a clear format error.") && passed;
+        }
+    }
+
+    {
+        FakeSpeechServer server(200U, 0U, makeEmptyTestWav());
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"af_heart";
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Reject an empty WAV audio stream.",
+                request, sink, std::stop_token{}, error);
+            passed = check(
+                !generated && !error.empty() && sink.samples_.empty(),
+                "A structurally valid WAV response that decodes no PCM samples cannot report success.") && passed;
+        }
+    }
+
+    {
+        FakeSpeechServer server(302U);
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"kokoro";
+            settings.voice = L"af_heart";
+
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Do not forward this text to a redirect target.",
+                request, sink, std::stop_token{}, error);
+            passed = check(
+                !generated && error.find("302") != std::string::npos,
+                "Speech requests reject HTTP redirects without following the Location header.") && passed;
         }
     }
 
@@ -766,6 +1095,24 @@ int main() {
             !discoveryError.empty(),
         "Malformed model entries are rejected instead of creating false model choices.") && passed;
 
+    std::vector<std::wstring> ollamaTagModels;
+    constexpr std::string_view ollamaTagsJson =
+        R"json({"models":[{"name":"phonon:latest","model":"phonon:latest"},{"name":"gemma4:e2b","model":"gemma4:e2b"},{"name":"phonon:latest"}]})json";
+    passed = check(
+        parseOllamaInstalledModels(ollamaTagsJson, ollamaTagModels, discoveryError) &&
+            ollamaTagModels.size() == 2U &&
+            ollamaTagModels[0] == L"phonon:latest" &&
+            ollamaTagModels[1] == L"gemma4:e2b",
+        "Ollama tag discovery returns installed model names without duplicates.") && passed;
+
+    passed = check(
+        !parseOllamaInstalledModels(
+            R"json({"models":"phonon"})json",
+            ollamaTagModels,
+            discoveryError) &&
+            !discoveryError.empty(),
+        "Malformed Ollama tag responses are rejected.") && passed;
+
     OllamaSpeechCapabilities ollamaCapabilities;
     constexpr std::string_view speechModelJson =
         R"json({"capabilities":["completion","tools","speech"],"voices":["Zoey","Freya","default"]})json";
@@ -825,8 +1172,9 @@ int main() {
         resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
             endpoint.host == L"api.openai.com" &&
             endpoint.path == L"/v1/audio/speech" &&
-            endpoint.requestFlags != 0,
-        "HTTPS base URLs resolve to the standard /audio/speech route.") && passed;
+            endpoint.requestFlags != 0 &&
+            !endpoint.directConnection,
+        "HTTPS public endpoints retain normal proxy routing.") && passed;
 
     std::string body;
     const std::wstring input =
@@ -853,14 +1201,44 @@ Café.)input";
         resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
             endpoint.host == L"127.0.0.1" &&
             endpoint.path == L"/v1/audio/speech" &&
-            endpoint.requestFlags == 0,
-        "Plain HTTP is accepted for a loopback-only local service.") && passed;
+            endpoint.requestFlags == 0 &&
+            endpoint.directConnection,
+        "Plain HTTP is accepted and connected directly for a loopback local service.") && passed;
+
+    settings.baseUrl = L"http://192.168.1.42:11434/v1";
+    passed = check(
+        resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
+            endpoint.host == L"192.168.1.42" &&
+            endpoint.requestFlags == 0 &&
+            endpoint.directConnection,
+        "Plain HTTP is accepted and connected directly for a private LAN address.") && passed;
+
+    settings.baseUrl = L"http://10.0.0.8:11434/v1";
+    passed = check(
+        resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error),
+        "Plain HTTP is accepted for private 10/8 addresses.") && passed;
 
     settings.baseUrl = L"http://speech.example.com/v1";
     passed = check(
         !resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error) &&
             !error.empty(),
-        "Plain HTTP to a remote host is refused.") && passed;
+        "Plain HTTP to an unclassified hostname is refused as a remote endpoint.") && passed;
+
+    settings.baseUrl = L"http://8.8.8.8:11434/v1";
+    passed = check(
+        !resolveOpenAiCompatibleEndpoint(settings.baseUrl, endpoint, error),
+        "Plain HTTP to a public IP address is refused.") && passed;
+
+    passed = check(
+        classifyOpenAiCompatibleHost(L"localhost") == OpenAiCompatibleNetworkScope::Loopback &&
+            classifyOpenAiCompatibleHost(L"127.4.5.6") == OpenAiCompatibleNetworkScope::Loopback &&
+            classifyOpenAiCompatibleHost(L"192.168.1.42") == OpenAiCompatibleNetworkScope::PrivateNetwork &&
+            classifyOpenAiCompatibleHost(L"172.31.255.254") == OpenAiCompatibleNetworkScope::PrivateNetwork &&
+            classifyOpenAiCompatibleHost(L"172.32.0.1") == OpenAiCompatibleNetworkScope::PublicNetwork &&
+            classifyOpenAiCompatibleHost(L"fc00::1") == OpenAiCompatibleNetworkScope::PrivateNetwork &&
+            classifyOpenAiCompatibleHost(L"8.8.8.8") == OpenAiCompatibleNetworkScope::PublicNetwork &&
+            classifyOpenAiCompatibleHost(L"tts.example.com") == OpenAiCompatibleNetworkScope::UnclassifiedHost,
+        "Loopback, private LAN, public IP and unresolved hostname scopes are distinguished.") && passed;
 
     settings.baseUrl = L"https://api.example.com/v1?token=leak";
     passed = check(
@@ -873,6 +1251,13 @@ Café.)input";
         buildOpenAiCompatibleSpeechRequest(settings, L"Hello.", body, error) &&
             body.find(R"json("speed")json") == std::string::npos,
         "Speed is omitted unless the user enables the optional parameter.") && passed;
+
+    settings.voice.clear();
+    passed = check(
+        buildOpenAiCompatibleSpeechRequest(settings, L"Use the model's default voice.", body, error) &&
+            body.find(R"json("voice")json") == std::string::npos,
+        "An empty optional voice is omitted so the TTS server can use its own default.") && passed;
+    settings.voice = L"voice_british_01";
 
     settings.sendSpeed = true;
     settings.speed = 9.0;

@@ -28,10 +28,10 @@ The independent Opus file-reader dependency (`libogg` plus `libopusfile`) is pin
 | `DocumentReaderMutation` | Verifies each unmodified DOCX/EPUB seed first, then runs reproducible byte mutations, random malformed inputs, deep XML nesting, and encoded EPUB path-traversal rejection. |
 | `PreferencesRuntime` | Persistent settings survive a registry round-trip. |
 | `SapiRateRuntime` | Supported SAPI rate values are applied, read back, and used to generate in-memory audio where a voice is installed. |
-| `OneCoreRuntime` | Uses an installed Windows OneCore voice to synthesize a short sample, converts the bounded in-memory speech stream to 24 kHz mono PCM, and verifies non-silent audio. Skips only when no OneCore voice is installed on that runner. |
+| `OneCoreRuntime` | Keeps the discovery WinRT apartment alive while the probe copies and releases the cached agile `VoiceInformation` object, then uses it on a worker thread to synthesize a short sample without re-enumerating `AllVoices`; converts the bounded in-memory stream to 24 kHz mono PCM and verifies non-silent audio. Also checks that missing native voice metadata fails clearly. Skips only when no OneCore voice is installed on that runner. |
 | `AccessibilityRuntime` | UI Automation exposes the polite live region and progress/status properties; if live-region registration is unavailable, the MSAA name-change fallback still raises a status event. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
-| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against a local fake server, without depending on a live speech service. |
+| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against local fake servers; OpenAI-compatible model-list parsing; Ollama `/api/tags` and `/api/show` metadata; llama.cpp `/props?model=...` named-voice discovery and selected-model `/v1/models` audio output modalities, including fallback when `/props` returns 404; optional default-voice request construction; loopback/private/public/unclassified endpoint policy; API-key enforcement for speech generation and all remote discovery requests; normal and unknown-length streamed RIFF/WAVE fixtures; malformed-header and empty-decoded-audio rejection; redirect rejection; direct-versus-proxy route selection. It does not scan a real LAN or contact live Ollama/llama.cpp servers. |
 | `AudioStreamingSoak` (opt-in) | Streams 15 minutes through each production encoder using changing PCM block sizes; requires private-memory samples before startup, during streaming, and around finalisation, with a 64 MiB ceiling below either complete PCM input stream; fails rather than skipping the memory check if sampling is unavailable; checks incomplete stereo-frame rejection, final output creation, and abort cleanup. Uses temporary MP3/Ogg files and does not stage WAV. |
 
 Run the normal suite after configuring and building:
@@ -55,6 +55,22 @@ Run only the document-reader quick tests:
 ```powershell
 ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 ```
+
+## Manual Ollama, llama.cpp and private-network acceptance
+
+The deterministic runtime probe does not perform a live subnet sweep. Before accepting the discovery workflow, test it on a Windows machine with a real Ollama installation and, separately, a second device on a private network.
+
+1. Start Ollama on the same PC and confirm the dialog detects `127.0.0.1:11434` without a manual URL entry. Confirm the request goes directly to loopback.
+2. Leave Model blank. Confirm the app lists installed models, inspects Ollama `/api/show` metadata, and selects a model only when the `speech` capability is explicitly reported. Confirm a non-speech model is not silently enabled.
+3. Configure a llama.cpp server with a supported TTS model. Confirm `GET /props?model=...` returns its voice list, Spokenloom loads those exact names, and a model with no explicit voice metadata remains capability-unknown. Confirm llama.cpp's ignored instructions control is disabled and model-specific speed is explained.
+4. Select a discovered voice and generate a short MP3, then an Ogg Opus file, against both Ollama and llama.cpp. Play both outputs and check duration, speech content, sample-rate conversion, and finalisation.
+5. Configure Ollama on a second private-network device to listen on its LAN interface. Use **Scan local network**. Confirm the other device appears as a private-network server and is not labelled as this PC.
+5. Confirm selecting that server explains that book text will be sent to another device and that Save requires explicit confirmation. Check that a refused confirmation leaves the provider disabled.
+6. Confirm the scan checks only the current private Wi-Fi/Ethernet IPv4 segment, is cancellable, and does not probe a public address range. Test the maximum candidate cap on a wider subnet.
+7. Confirm local/private endpoints bypass the Windows web proxy. Confirm public IPs and unclassified hostnames reject plain HTTP, require HTTPS and an API key for model-list discovery, capability metadata and speech generation, and use the normal Windows proxy route for external HTTPS.
+8. Test unavailable servers, empty model lists, missing `/api/show` metadata, malformed responses, wrong API keys, server shutdown during synthesis, cancellation, and long multi-chunk text. Confirm errors are understandable and no partial output is presented as complete.
+
+Record the Windows build, server binding, host scope, selected model/voice, output format, playback result and NVDA observations. A fake-server runtime test is useful but does not replace this real integration pass.
 
 ## Next layers to add
 
@@ -87,7 +103,10 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ### 3. Speech-provider failure tests
 
-- Extend the local fake HTTP server with delayed headers, slow body delivery, disconnects, invalid JSON, malformed WAV headers, truncated PCM, oversized responses, and representative HTTP error statuses.
+- Extend the local fake HTTP server with delayed headers, slow body delivery, disconnects, invalid JSON, truncated PCM, oversized responses, and representative HTTP error statuses.
+- [x] Validate normal WAV decoding, reject non-RIFF/WAVE HTTP responses, and reject WAV containers that decode to no PCM samples (run #185).
+- [x] Validate unknown-length streamed WAV headers (`0xFFFFFFFF` RIFF/data sizes) through the Windows Media Foundation decoder (run #187).
+- [x] Verify llama.cpp `/props` HTTP 404 falls back to `/v1/models` output modalities for the selected model; connection/authentication failures are not treated as a missing route (run #189).
 - Test cancellation before connection, while waiting for headers, during body streaming, and during encoder writes.
 - Verify API keys never appear in status text, console output, error messages, or ordinary preferences.
 - Keep all provider tests deterministic and offline; live Ollama or cloud credentials must never be required by CI.
@@ -97,6 +116,7 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 - Add UI Automation checks for control names, roles, values, enabled state, tab order, focus restoration, and progress/status updates.
 - Keep the manual NVDA checklist as a separate release gate. Automated UI Automation cannot prove that NVDA speaks the right words at the right time.
 - Repeat manual checks after dialog, menu, focus, progress, or voice-selection changes. Test keyboard-only operation and both editor visibility modes.
+- [ ] With a llama.cpp TTS model that has audio output but no named voices, use NVDA to verify the discovery announcement explains that Voice may stay blank for the model default; generate a short sample and verify the default speaker is used. Also confirm that models publishing named voices still expose the complete keyboard-operable Voice list.
 
 ### 5. Platform and endurance coverage
 
@@ -107,8 +127,22 @@ ctest --test-dir build -C Release -R DocumentReader --output-on-failure
 
 ## Current validation status
 
-**Pending validation batch (2027-01-01):** The Opus encoder now keeps pre-skip out of intermediate page granule positions and applies it only to the final EOS position; the runtime probe checks the first audio-page granule and decodes complete files through test-only `libopusfile`. Windows CI is still required for that correction. A local OneCore provider and real-synthesis runtime probe have also been added; they await Windows CI and hands-on NVDA/playback acceptance.
+**Latest Windows validation — passed (2027-01-02, run [53221809825](https://github.com/mhussaincov92/spokenloom/actions/runs/53221809825), commit `a7c64660c13ad9495b4f52b15b25f9e8416624e1`):**
 
+- Windows x64 application and runtime-probe build passed.
+- Full non-stress CTest suite: **14/14 passed**, including `OneCoreRuntime`, `AccessibilityRuntime`, `CredentialRuntime`, and `OpenAiCompatibleRuntime`.
+- The llama.cpp discovery fallback passed when the fake server returned HTTP 404 for `/props?model=...`; Spokenloom then queried `/v1/models` and correctly identified audio output for the selected model.
+- The fallback only treats HTTP 404, 405 and 501 as an unavailable `/props` route. Connection failures and other HTTP statuses, including authentication failures, are not silently treated as missing metadata.
+- The OpenAI-compatible runtime suite also retained passing coverage for remote-discovery API-key enforcement; explicit text-only versus audio-capable model metadata; named voices and model-default voice omission; and normal, malformed, empty and unknown-length streamed WAV responses.
+- `OneCoreRuntime` passed and generated/validated non-silent speech audio.
+- Standalone Windows Server 2022 MP3, Ogg Opus and document-reader jobs all passed.
+- The optional full runtime/stress step was skipped by the workflow. CI used local fake HTTP servers; it did not contact live Ollama/llama.cpp services. Manual NVDA acceptance remains outstanding.
+
+**Previous Windows validation — passed (2027-01-02, run [53220860147](https://github.com/mhussaincov92/spokenloom/actions/runs/53220860147), commit `fa3abd0035ca923234a98ef2ed08102515917546`):** 14/14 CTest tests passed, including the streamed-WAV and llama.cpp output-modality/default-voice tests, before the additional `/props` HTTP 404 fallback.
+
+**Earlier OneCore failure — run [53219165034](https://github.com/mhussaincov92/spokenloom/actions/runs/53219165034), 2027-01-01:** The first cached-voice attempt still crashed because the probe had already uninitialised its discovery WinRT apartment before copying the `VoiceInformation` object. The probe now keeps that apartment alive for the entire object lifetime; the correction passed in runs #185, #187 and #189.
+
+**Opus validation:** The Opus pre-skip correction that keeps pre-skip out of intermediate page granule positions and applies it only to the final EOS position passed in run #185; all Opus decode, padding, API, encode and extension tests passed.
 The OneCore probe skips only when the runner exposes no installed OneCore voices. When a voice is present, synthesis failures or invalid/ silent PCM output fail the test.
 
 **Latest previously validated Windows battery — passed (2027-01-01, run [53148643069](https://github.com/mhussaincov92/spokenloom/actions/runs/53148643069)):**
