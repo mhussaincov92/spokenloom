@@ -496,10 +496,12 @@ bool requestJson(
     std::string& responseBody,
     std::wstring& error,
     DWORD connectionTimeoutMs = 3000,
-    bool directConnection = false) {
+    bool directConnection = false,
+    DWORD* responseStatus = nullptr) {
 
     responseBody.clear();
     error.clear();
+    if (responseStatus != nullptr) *responseStatus = 0U;
 
     if (requiresOpenAiCompatibleApiKey(
             classifyOpenAiCompatibleHost(endpoint.host)) &&
@@ -611,6 +613,7 @@ bool requestJson(
         error = L"Windows could not read the service discovery HTTP status.";
         return false;
     }
+    if (responseStatus != nullptr) *responseStatus = status;
     if (status < 200U || status >= 300U) {
         error = L"The service discovery request returned HTTP status " +
             std::to_wstring(status) + L".";
@@ -988,19 +991,29 @@ bool queryLlamaCppSpeechCapabilities(
     }
 
     std::string response;
-    if (!requestJson(
-            endpoint, L"GET", path,
-            apiKey, {}, response, error, 3000, endpoint.directConnection)) {
+    std::wstring propsError;
+    DWORD propsStatus = 0U;
+    const bool propsLoaded = requestJson(
+        endpoint, L"GET", path,
+        apiKey, {}, response, propsError, 3000,
+        endpoint.directConnection, &propsStatus);
+    if (!propsLoaded &&
+        propsStatus != 404U &&
+        propsStatus != 405U &&
+        propsStatus != 501U) {
+        error = std::move(propsError);
         return false;
     }
-    if (!parseLlamaCppSpeechCapabilities(response, capabilities, error)) {
+    if (propsLoaded &&
+        !parseLlamaCppSpeechCapabilities(response, capabilities, error)) {
         return false;
     }
 
     // Older llama.cpp builds expose predefined voices through /props. Newer
-    // model metadata can also advertise audio output even when the model has
-    // no named voice list; query /v1/models only when /props is inconclusive.
-    if (capabilities.speechSupportKnown && capabilities.speechCapable) {
+    // model metadata can advertise audio output even without /props or a
+    // named voice list; try /v1/models when /props is absent or inconclusive.
+    if (propsLoaded &&
+        capabilities.speechSupportKnown && capabilities.speechCapable) {
         return true;
     }
 
@@ -1010,15 +1023,20 @@ bool queryLlamaCppSpeechCapabilities(
             endpoint, L"GET", endpoint.modelsPath,
             apiKey, {}, modelListResponse, modelListError,
             3000, endpoint.directConnection)) {
-        error = std::move(modelListError);
-        return true;
+        error = propsLoaded
+            ? std::move(modelListError)
+            : propsError + L" The model-list fallback also failed. " + modelListError;
+        return propsLoaded;
     }
 
     LlamaCppSpeechCapabilities modelCapabilities;
     if (!parseLlamaCppModelSpeechCapabilities(
             modelListResponse, model, modelCapabilities, modelListError)) {
         error = std::move(modelListError);
-        return true;
+        return propsLoaded;
+    }
+    if (!propsLoaded) {
+        capabilities.metadataAvailable = modelCapabilities.metadataAvailable;
     }
     if (modelCapabilities.speechSupportKnown) {
         capabilities.speechSupportKnown = true;
