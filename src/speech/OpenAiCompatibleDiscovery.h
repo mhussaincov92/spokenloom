@@ -71,6 +71,15 @@ struct LlamaCppSpeechCapabilities {
     LlamaCppSpeechCapabilities& capabilities,
     std::wstring& error);
 
+// Read the selected model's advertised output modalities from llama.cpp's
+// OpenAI-compatible GET /v1/models metadata. An explicit "audio" output
+// confirms TTS even when the model does not publish predefined voices.
+[[nodiscard]] bool parseLlamaCppModelSpeechCapabilities(
+    std::string_view utf8Json,
+    std::wstring_view modelId,
+    LlamaCppSpeechCapabilities& capabilities,
+    std::wstring& error);
+
 
 // Fetch GET /v1/models from a configured OpenAI-compatible base URL.
 // The base URL must use HTTPS unless it is a loopback or private LAN/VPN address.
