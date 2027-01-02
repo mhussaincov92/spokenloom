@@ -31,7 +31,7 @@ The independent Opus file-reader dependency (`libogg` plus `libopusfile`) is pin
 | `OneCoreRuntime` | Keeps the discovery WinRT apartment alive while the probe copies and releases the cached agile `VoiceInformation` object, then uses it on a worker thread to synthesize a short sample without re-enumerating `AllVoices`; converts the bounded in-memory stream to 24 kHz mono PCM and verifies non-silent audio. Also checks that missing native voice metadata fails clearly. Skips only when no OneCore voice is installed on that runner. |
 | `AccessibilityRuntime` | UI Automation exposes the polite live region and progress/status properties; if live-region registration is unavailable, the MSAA name-change fallback still raises a status event. |
 | `CredentialRuntime` | Endpoint credentials are stored and retrieved using Windows Credential Manager. |
-| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against local fake servers; OpenAI-compatible model-list parsing; Ollama `/api/tags` and `/api/show` metadata; llama.cpp-style model-aware `/props?model=...` voice discovery; loopback/private/public/unclassified endpoint policy; API-key enforcement for speech generation and all remote discovery requests; normal and unknown-length streamed RIFF/WAVE fixtures; malformed-header and empty-decoded-audio rejection; redirect rejection; direct-versus-proxy route selection. It does not scan a real LAN or contact live Ollama/llama.cpp servers. |
+| `OpenAiCompatibleRuntime` | Request validation and real HTTP calls against local fake servers; OpenAI-compatible model-list parsing; Ollama `/api/tags` and `/api/show` metadata; llama.cpp `/props?model=...` named-voice discovery and selected-model `/v1/models` audio output modalities; optional default-voice request construction; loopback/private/public/unclassified endpoint policy; API-key enforcement for speech generation and all remote discovery requests; normal and unknown-length streamed RIFF/WAVE fixtures; malformed-header and empty-decoded-audio rejection; redirect rejection; direct-versus-proxy route selection. It does not scan a real LAN or contact live Ollama/llama.cpp servers. |
 | `AudioStreamingSoak` (opt-in) | Streams 15 minutes through each production encoder using changing PCM block sizes; requires private-memory samples before startup, during streaming, and around finalisation, with a 64 MiB ceiling below either complete PCM input stream; fails rather than skipping the memory check if sampling is unavailable; checks incomplete stereo-frame rejection, final output creation, and abort cleanup. Uses temporary MP3/Ogg files and does not stage WAV. |
 
 Run the normal suite after configuring and building:
@@ -104,7 +104,8 @@ Record the Windows build, server binding, host scope, selected model/voice, outp
 ### 3. Speech-provider failure tests
 
 - Extend the local fake HTTP server with delayed headers, slow body delivery, disconnects, invalid JSON, truncated PCM, oversized responses, and representative HTTP error statuses.
-- [ ] Validate normal and unknown-length streamed WAV headers (`0xFFFFFFFF` RIFF/data sizes), plus rejection of non-RIFF/WAVE responses and containers that decode to no PCM samples.
+- [x] Validate normal WAV decoding, reject non-RIFF/WAVE HTTP responses, and reject WAV containers that decode to no PCM samples (run #185).
+- [ ] Validate unknown-length streamed WAV headers (`0xFFFFFFFF` RIFF/data sizes) through the Windows Media Foundation decoder.
 - Test cancellation before connection, while waiting for headers, during body streaming, and during encoder writes.
 - Verify API keys never appear in status text, console output, error messages, or ordinary preferences.
 - Keep all provider tests deterministic and offline; live Ollama or cloud credentials must never be required by CI.
@@ -114,6 +115,7 @@ Record the Windows build, server binding, host scope, selected model/voice, outp
 - Add UI Automation checks for control names, roles, values, enabled state, tab order, focus restoration, and progress/status updates.
 - Keep the manual NVDA checklist as a separate release gate. Automated UI Automation cannot prove that NVDA speaks the right words at the right time.
 - Repeat manual checks after dialog, menu, focus, progress, or voice-selection changes. Test keyboard-only operation and both editor visibility modes.
+- [ ] With a llama.cpp TTS model that has audio output but no named voices, use NVDA to verify the discovery announcement explains that Voice may stay blank for the model default; generate a short sample and verify the default speaker is used. Also confirm that models publishing named voices still expose the complete keyboard-operable Voice list.
 
 ### 5. Platform and endurance coverage
 
@@ -124,16 +126,19 @@ Record the Windows build, server binding, host scope, selected model/voice, outp
 
 ## Current validation status
 
-**Latest validation attempt — run [53219165034](https://github.com/mhussaincov92/spokenloom/actions/runs/53219165034), 2027-01-01:**
+**Latest Windows validation — passed (2027-01-02, run [53219721531](https://github.com/mhussaincov92/spokenloom/actions/runs/53219721531), commit `fa313dee768bdc4ba64d1e8523c87b8828cae912`):**
 
-- Application and runtime-probe build passed on Windows x64.
-- 13 of 14 CTest cases passed. OneCoreRuntime was the only failure; it segfaulted immediately after the probe released its discovery WinRT apartment and before logging the selected voice.
-- OpenAiCompatibleRuntime passed, including the new tests that require an API key before remote model-list, Ollama and llama.cpp discovery.
-- The standalone Windows Server 2022 MP3, Ogg Opus and document-reader jobs all passed.
-- The probe now retains its discovery apartment until its local voice/provider objects are destroyed. This targets the observed crash point; the corrected probe still requires a fresh Windows run before OneCore can be marked passed.
-- The subsequent RIFF/WAVE and empty-audio response checks are committed after this run and remain pending Windows validation.
+- Windows x64 application and runtime-probe build passed.
+- Full non-stress CTest suite: **14/14 passed**. This includes `OneCoreRuntime`, `AccessibilityRuntime`, `CredentialRuntime`, and `OpenAiCompatibleRuntime`.
+- `OneCoreRuntime` passed after the probe kept its WinRT apartment alive until the discovered voice objects were released; it generated and validated non-silent speech audio.
+- `OpenAiCompatibleRuntime` passed, including remote discovery API-key enforcement and the normal/malformed/empty WAV response tests present in this commit.
+- Standalone Windows Server 2022 MP3, Ogg Opus and document-reader jobs all passed.
+- The optional full runtime/stress step was skipped by the workflow. No live Ollama/llama.cpp service or manual NVDA acceptance was part of this run.
+- The unknown-length streamed-WAV fixture and llama.cpp output-modality/default-voice changes were committed after this tested SHA and remain pending Windows validation.
 
-**Pending validation batch (2027-01-01):** The Opus encoder now keeps pre-skip out of intermediate page granule positions and applies it only to the final EOS position; the runtime probe checks the first audio-page granule and decodes complete files through test-only `libopusfile`. Windows CI is still required for that correction. A local OneCore provider and real-synthesis runtime probe have also been added; they await Windows CI and hands-on NVDA/playback acceptance.
+**Earlier OneCore failure — run [53219165034](https://github.com/mhussaincov92/spokenloom/actions/runs/53219165034), 2027-01-01:** The first cached-voice attempt still crashed because the probe had already uninitialised its discovery WinRT apartment before copying the `VoiceInformation` object. The probe now keeps that apartment alive for the entire object lifetime; the correction passed in run #185.
+
+**Opus validation:** The Opus pre-skip correction that keeps pre-skip out of intermediate page granule positions and applies it only to the final EOS position was included in run #185; all Opus decode, padding, API, encode and extension tests passed.
 
 The OneCore probe skips only when the runner exposes no installed OneCore voices. When a voice is present, synthesis failures or invalid/ silent PCM output fail the test.
 
