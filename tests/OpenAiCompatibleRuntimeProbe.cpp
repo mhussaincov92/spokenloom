@@ -270,11 +270,13 @@ public:
         std::string modelsResponse,
         std::string showResponse,
         std::string propsResponse = "{}",
-        std::size_t requestCount = 3U)
+        std::size_t requestCount = 3U,
+        unsigned int propsStatus = 200U)
         : modelsResponse_(std::move(modelsResponse)),
           showResponse_(std::move(showResponse)),
           propsResponse_(std::move(propsResponse)),
-          requestCount_(requestCount) {
+          requestCount_(requestCount),
+          propsStatus_(propsStatus) {
 
         listener_ = socket(AF_INET, SOCK_STREAM, IPPROTO_TCP);
         if (listener_ == INVALID_SOCKET) return;
@@ -395,12 +397,21 @@ private:
                 requestBodies_.push_back(requestBody);
             }
 
+            const bool isPropsRequest =
+                requestPath.rfind("/props", 0) == 0;
             const std::string& responseBody =
                 requestPath == "/v1/models" ? modelsResponse_ :
-                requestPath.rfind("/props", 0) == 0 ? propsResponse_ :
+                isPropsRequest ? propsResponse_ :
                 showResponse_;
+            const unsigned int responseStatus =
+                isPropsRequest ? propsStatus_ : 200U;
+            const char* responseReason =
+                responseStatus == 404U ? "Not Found" :
+                responseStatus == 405U ? "Method Not Allowed" :
+                responseStatus == 501U ? "Not Implemented" : "OK";
             const std::string responseHeaders =
-                "HTTP/1.1 200 OK\r\n"
+                "HTTP/1.1 " + std::to_string(responseStatus) + " " +
+                responseReason + "\r\n"
                 "Content-Type: application/json\r\n" +
                 std::string("Content-Length: ") +
                 std::to_string(responseBody.size()) +
@@ -419,6 +430,7 @@ private:
     std::string showResponse_;
     std::string propsResponse_;
     std::size_t requestCount_{3U};
+    unsigned int propsStatus_{200U};
     std::thread worker_;
     mutable std::mutex mutex_;
     std::vector<std::string> requestPaths_;
@@ -605,6 +617,32 @@ bool runOpenAiCompatibleRuntimeTests() {
                     paths[0] == "/props?model=qwen3-tts" &&
                     paths[1] == "/v1/models",
                 "llama.cpp discovery falls back to /v1/models audio modalities when /props has no voice list.") && passed;
+        }
+    }
+
+    {
+        FakeDiscoveryServer server(
+            R"json({"object":"list","data":[{"id":"qwen3-tts","architecture":{"output_modalities":["text","audio"]}}]})json",
+            "{}",
+            "{}",
+            2U,
+            404U);
+        if (server.valid()) {
+            const std::wstring baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            spokenloom::speech::LlamaCppSpeechCapabilities capabilities;
+            std::wstring discoveryError;
+            const bool inspected =
+                spokenloom::speech::queryLlamaCppSpeechCapabilities(
+                    baseUrl, L"qwen3-tts", L"", capabilities, discoveryError);
+            const auto paths = server.requestPaths();
+            passed = check(
+                inspected && capabilities.speechSupportKnown &&
+                    capabilities.speechCapable && capabilities.voices.empty() &&
+                    paths.size() == 2U &&
+                    paths[0] == "/props?model=qwen3-tts" &&
+                    paths[1] == "/v1/models",
+                "llama.cpp discovery falls back to model output modalities when /props returns HTTP 404.") && passed;
         }
     }
 
