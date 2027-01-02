@@ -85,6 +85,14 @@ std::vector<unsigned char> makeEmptyTestWav() {
     return bytes;
 }
 
+std::vector<unsigned char> makeStreamingTestWav() {
+    auto bytes = makeTestWav();
+    // Ollama and llama.cpp use unknown-length WAV headers for streamed output.
+    putLittleEndian32(bytes, 4U, 0xFFFFFFFFU);
+    putLittleEndian32(bytes, 40U, 0xFFFFFFFFU);
+    return bytes;
+}
+
 bool sendAll(SOCKET socket, const char* data, std::size_t size) {
     std::size_t offset = 0;
     while (offset < size) {
@@ -633,6 +641,32 @@ bool runOpenAiCompatibleRuntimeTests() {
             passed = check(
                 progressCharacters.load() > 0U,
                 "Text progress is reported after a rendered segment.") && passed;
+        }
+    }
+
+    {
+        FakeSpeechServer server(200U, 0U, makeStreamingTestWav());
+        if (server.valid()) {
+            spokenloom::speech::OpenAiCompatibleSpeechSettings settings;
+            settings.enabled = true;
+            settings.baseUrl =
+                L"http://127.0.0.1:" + std::to_wstring(server.port()) + L"/v1";
+            settings.model = L"phonon";
+            settings.voice = L"default";
+            spokenloom::speech::OpenAiCompatibleSpeechProvider provider(settings, {});
+            CollectingPcmSink sink;
+            spokenloom::speech::SpeechRequest request{
+                {24'000U, spokenloom::audio::ChannelLayout::Mono,
+                    spokenloom::audio::SampleFormat::Signed16BitInteger},
+                0,
+                {}};
+            std::string error;
+            const bool generated = provider.generate(
+                L"Decode an Ollama-style streamed WAV response.",
+                request, sink, std::stop_token{}, error);
+            passed = check(
+                generated && !sink.samples_.empty(),
+                "The provider decodes WAV responses with unknown-length RIFF and data fields used by Ollama and llama.cpp.") && passed;
         }
     }
 
