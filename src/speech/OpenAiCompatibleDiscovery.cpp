@@ -989,7 +989,38 @@ bool queryLlamaCppSpeechCapabilities(
             apiKey, {}, response, error, 3000, endpoint.directConnection)) {
         return false;
     }
-    return parseLlamaCppSpeechCapabilities(response, capabilities, error);
+    if (!parseLlamaCppSpeechCapabilities(response, capabilities, error)) {
+        return false;
+    }
+
+    // Older llama.cpp builds expose predefined voices through /props. Newer
+    // model metadata can also advertise audio output even when the model has
+    // no named voice list; query /v1/models only when /props is inconclusive.
+    if (capabilities.speechSupportKnown && capabilities.speechCapable) {
+        return true;
+    }
+
+    std::string modelListResponse;
+    std::wstring modelListError;
+    if (!requestJson(
+            endpoint, L"GET", endpoint.modelsPath,
+            apiKey, {}, modelListResponse, modelListError,
+            3000, endpoint.directConnection)) {
+        error = std::move(modelListError);
+        return true;
+    }
+
+    LlamaCppSpeechCapabilities modelCapabilities;
+    if (!parseLlamaCppModelSpeechCapabilities(
+            modelListResponse, model, modelCapabilities, modelListError)) {
+        error = std::move(modelListError);
+        return true;
+    }
+    if (modelCapabilities.speechSupportKnown) {
+        capabilities.speechSupportKnown = true;
+        capabilities.speechCapable = modelCapabilities.speechCapable;
+    }
+    return true;
 }
 
 } // namespace spokenloom::speech
