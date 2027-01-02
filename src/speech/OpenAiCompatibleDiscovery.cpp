@@ -298,7 +298,6 @@ bool parseLlamaCppSpeechCapabilities(
         return false;
     }
 }
-}
 
 bool parseLlamaCppModelSpeechCapabilities(
     std::string_view utf8Json,
@@ -337,7 +336,9 @@ bool parseLlamaCppModelSpeechCapabilities(
                 model.GetNamedValue(L"id").ValueType() != JsonValueType::String) {
                 continue;
             }
-            if (model.GetNamedString(L"id").c_str() != modelId) continue;
+            const std::wstring listedModelId =
+                model.GetNamedString(L"id").c_str();
+            if (listedModelId != modelId) continue;
             if (!model.HasKey(L"architecture")) return true;
 
             const JsonValue architectureValue = model.GetNamedValue(L"architecture");
