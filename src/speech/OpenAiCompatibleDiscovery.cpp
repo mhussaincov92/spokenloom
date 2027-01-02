@@ -969,6 +969,10 @@ bool queryLlamaCppSpeechCapabilities(
 
     capabilities = LlamaCppSpeechCapabilities{};
     error.clear();
+    if (model.empty()) {
+        error = L"Choose a model before checking its llama.cpp speech capabilities.";
+        return false;
+    }
 
     ServiceDiscoveryEndpoint endpoint;
     if (!resolveServiceDiscoveryEndpoint(baseUrl, endpoint, error)) return false;
