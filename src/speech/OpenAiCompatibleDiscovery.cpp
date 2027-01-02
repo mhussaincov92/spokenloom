@@ -298,6 +298,87 @@ bool parseLlamaCppSpeechCapabilities(
         return false;
     }
 }
+}
+
+bool parseLlamaCppModelSpeechCapabilities(
+    std::string_view utf8Json,
+    std::wstring_view modelId,
+    LlamaCppSpeechCapabilities& capabilities,
+    std::wstring& error) {
+
+    capabilities = LlamaCppSpeechCapabilities{};
+    error.clear();
+    if (modelId.empty()) {
+        error = L"Choose a model before checking its output modalities.";
+        return false;
+    }
+
+    std::wstring json;
+    if (!utf8ToWide(utf8Json, json)) {
+        error = L"The llama.cpp model-list metadata is empty, too large, or not valid UTF-8.";
+        return false;
+    }
+
+    try {
+        using namespace winrt::Windows::Data::Json;
+        const JsonObject root = JsonObject::Parse(winrt::hstring(json));
+        if (!root.HasKey(L"data") ||
+            root.GetNamedValue(L"data").ValueType() != JsonValueType::Array) {
+            error = L"The llama.cpp model-list response does not contain a data array.";
+            return false;
+        }
+
+        capabilities.metadataAvailable = true;
+        const JsonArray models = root.GetNamedArray(L"data");
+        for (const auto& item : models) {
+            if (item.ValueType() != JsonValueType::Object) continue;
+            const JsonObject model = item.GetObject();
+            if (!model.HasKey(L"id") ||
+                model.GetNamedValue(L"id").ValueType() != JsonValueType::String) {
+                continue;
+            }
+            if (model.GetNamedString(L"id").c_str() != modelId) continue;
+            if (!model.HasKey(L"architecture")) return true;
+
+            const JsonValue architectureValue = model.GetNamedValue(L"architecture");
+            if (architectureValue.ValueType() != JsonValueType::Object) {
+                error = L"The llama.cpp model architecture metadata must be a JSON object.";
+                capabilities = LlamaCppSpeechCapabilities{};
+                return false;
+            }
+
+            const JsonObject architecture = architectureValue.GetObject();
+            if (!architecture.HasKey(L"output_modalities")) return true;
+
+            std::vector<std::wstring> outputModalities;
+            if (!isStringArray(
+                    architecture.GetNamedValue(L"output_modalities"),
+                    outputModalities)) {
+                error = L"The llama.cpp output_modalities property must be a JSON string array.";
+                capabilities = LlamaCppSpeechCapabilities{};
+                return false;
+            }
+
+            capabilities.speechSupportKnown = true;
+            capabilities.speechCapable =
+                std::find(outputModalities.begin(), outputModalities.end(), L"audio") !=
+                outputModalities.end();
+            return true;
+        }
+
+        // A direct model endpoint or router may omit this model from the
+        // response; absence is not evidence that the model cannot speak.
+        return true;
+    } catch (const winrt::hresult_error& exception) {
+        capabilities = LlamaCppSpeechCapabilities{};
+        error = winrtError(exception);
+        return false;
+    } catch (...) {
+        capabilities = LlamaCppSpeechCapabilities{};
+        error = L"The llama.cpp model output modalities could not be parsed.";
+        return false;
+    }
+}
 
 
 namespace {
