@@ -105,7 +105,7 @@ Record the Windows build, server binding, host scope, selected model/voice, outp
 
 - Extend the local fake HTTP server with delayed headers, slow body delivery, disconnects, invalid JSON, truncated PCM, oversized responses, and representative HTTP error statuses.
 - [x] Validate normal WAV decoding, reject non-RIFF/WAVE HTTP responses, and reject WAV containers that decode to no PCM samples (run #185).
-- [ ] Validate unknown-length streamed WAV headers (`0xFFFFFFFF` RIFF/data sizes) through the Windows Media Foundation decoder.
+- [x] Validate unknown-length streamed WAV headers (`0xFFFFFFFF` RIFF/data sizes) through the Windows Media Foundation decoder (run #187).
 - Test cancellation before connection, while waiting for headers, during body streaming, and during encoder writes.
 - Verify API keys never appear in status text, console output, error messages, or ordinary preferences.
 - Keep all provider tests deterministic and offline; live Ollama or cloud credentials must never be required by CI.
@@ -126,20 +126,21 @@ Record the Windows build, server binding, host scope, selected model/voice, outp
 
 ## Current validation status
 
-**Latest Windows validation — passed (2027-01-02, run [53219721531](https://github.com/mhussaincov92/spokenloom/actions/runs/53219721531), commit `fa313dee768bdc4ba64d1e8523c87b8828cae912`):**
+**Latest Windows validation — passed (2027-01-02, run [53220860147](https://github.com/mhussaincov92/spokenloom/actions/runs/53220860147), commit `fa3abd0035ca923234a98ef2ed08102515917546`):**
 
 - Windows x64 application and runtime-probe build passed.
 - Full non-stress CTest suite: **14/14 passed**. This includes `OneCoreRuntime`, `AccessibilityRuntime`, `CredentialRuntime`, and `OpenAiCompatibleRuntime`.
-- `OneCoreRuntime` passed after the probe kept its WinRT apartment alive until the discovered voice objects were released; it generated and validated non-silent speech audio.
-- `OpenAiCompatibleRuntime` passed, including remote discovery API-key enforcement and the normal/malformed/empty WAV response tests present in this commit.
+- `OneCoreRuntime` passed and generated/validated non-silent speech audio.
+- `OpenAiCompatibleRuntime` passed, covering remote-discovery API-key enforcement; llama.cpp model-specific `architecture.output_modalities`; explicit text-only versus audio-capable models; the `/props` to `/v1/models` fallback when no named voices exist; omission of the `voice` field for the model default; and normal, malformed, empty, and unknown-length streamed WAV responses.
+- The unknown-length WAV fixture uses `0xFFFFFFFF` for the RIFF and data sizes; Windows Media Foundation decoded it successfully in the runtime probe.
 - Standalone Windows Server 2022 MP3, Ogg Opus and document-reader jobs all passed.
-- The optional full runtime/stress step was skipped by the workflow. No live Ollama/llama.cpp service or manual NVDA acceptance was part of this run.
-- The unknown-length streamed-WAV fixture and llama.cpp output-modality/default-voice changes were committed after this tested SHA and remain pending Windows validation.
+- The optional full runtime/stress step was skipped by the workflow. CI used local fake HTTP servers; it did not contact live Ollama/llama.cpp services. Manual NVDA acceptance remains outstanding.
 
-**Earlier OneCore failure — run [53219165034](https://github.com/mhussaincov92/spokenloom/actions/runs/53219165034), 2027-01-01:** The first cached-voice attempt still crashed because the probe had already uninitialised its discovery WinRT apartment before copying the `VoiceInformation` object. The probe now keeps that apartment alive for the entire object lifetime; the correction passed in run #185.
+**Previous Windows validation — passed (2027-01-02, run [53219721531](https://github.com/mhussaincov92/spokenloom/actions/runs/53219721531), commit `fa313dee768bdc4ba64d1e8523c87b8828cae912`):** 14/14 CTest tests passed before the streamed-WAV and llama.cpp output-modality/default-voice additions. This run first confirmed the OneCore apartment-lifetime correction.
 
-**Opus validation:** The Opus pre-skip correction that keeps pre-skip out of intermediate page granule positions and applies it only to the final EOS position was included in run #185; all Opus decode, padding, API, encode and extension tests passed.
+**Earlier OneCore failure — run [53219165034](https://github.com/mhussaincov92/spokenloom/actions/runs/53219165034), 2027-01-01:** The first cached-voice attempt still crashed because the probe had already uninitialised its discovery WinRT apartment before copying the `VoiceInformation` object. The probe now keeps that apartment alive for the entire object lifetime; the correction passed in run #185 and again in run #187.
 
+**Opus validation:** The Opus pre-skip correction that keeps pre-skip out of intermediate page granule positions and applies it only to the final EOS position passed in run #185; all Opus decode, padding, API, encode and extension tests passed.
 The OneCore probe skips only when the runner exposes no installed OneCore voices. When a voice is present, synthesis failures or invalid/ silent PCM output fail the test.
 
 **Latest previously validated Windows battery — passed (2027-01-01, run [53148643069](https://github.com/mhussaincov92/spokenloom/actions/runs/53148643069)):**
