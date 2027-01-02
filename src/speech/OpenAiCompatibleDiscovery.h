@@ -33,8 +33,10 @@ struct OllamaSpeechCapabilities {
     std::vector<std::wstring> voices;
 };
 
-// llama.cpp exposes model-specific TTS voices through GET /props. A model
-// name alone is never treated as proof of speech capability.
+// llama.cpp exposes predefined TTS voices through GET /props and may report
+// audio output in GET /v1/models architecture metadata. A model name alone
+// is never treated as proof of speech capability; the voice list may be empty
+// when the server should choose the model's default voice.
 struct LlamaCppSpeechCapabilities {
     bool metadataAvailable{false};
     bool speechSupportKnown{false};
